@@ -1,0 +1,126 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import YouTube, { YouTubeProps } from "react-youtube";
+import { useParams } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { Loader2, Music2, Radio, Volume2 } from "lucide-react";
+
+type Room = {
+  id: string;
+  name: string;
+  current_video_id: string | null;
+  current_title: string | null;
+  current_channel: string | null;
+  current_thumbnail: string | null;
+  is_playing: boolean;
+  position_seconds: number;
+};
+type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string };
+
+export default function PlayerApp() {
+  const params = useParams<{ roomId: string }>();
+  const roomId = params.roomId;
+  const [room, setRoom] = useState<Room | null>(null);
+  const [queue, setQueue] = useState<Song[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [volume, setVolume] = useState(75);
+  const [ready, setReady] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const playerRef = useRef<any>(null);
+
+  const refresh = useCallback(async () => {
+    if (!supabase || !roomId) { setLoading(false); return; }
+    const [r, q] = await Promise.all([
+      supabase.from("music_rooms").select("*").eq("id", roomId).maybeSingle(),
+      supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
+    ]);
+    if (r.data) setRoom(r.data as Room);
+    if (q.data) setQueue(q.data as Song[]);
+    setLoading(false);
+  }, [roomId]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!supabase || !roomId) return;
+    const client = supabase;
+    const channel = client.channel("music-player-" + roomId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
+        if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
+        client.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
+          .then(({ data }) => { if (data) setQueue(data as Song[]); });
+      }).subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [roomId]);
+
+  const advance = useCallback(async () => {
+    if (!supabase || !roomId) return;
+    const { data } = await supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true }).limit(1).maybeSingle();
+    if (data) {
+      await supabase.from("music_queue").delete().eq("id", data.id);
+      await supabase.from("music_rooms").update({
+        current_video_id: data.video_id, current_title: data.title, current_channel: data.channel,
+        current_thumbnail: data.thumbnail, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString()
+      }).eq("id", roomId);
+    } else {
+      await supabase.from("music_rooms").update({
+        current_video_id: null, current_title: null, current_channel: null,
+        current_thumbnail: null, is_playing: false, position_seconds: 0, updated_at: new Date().toISOString()
+      }).eq("id", roomId);
+    }
+  }, [roomId]);
+
+  const onReady: YouTubeProps["onReady"] = event => {
+    playerRef.current = event.target;
+    setReady(true);
+    event.target.setVolume(volume);
+    if (room?.is_playing) {
+      event.target.playVideo();
+      window.setTimeout(() => {
+        if (event.target.getPlayerState?.() !== 1) setBlocked(true);
+      }, 1200);
+    }
+  };
+  const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
+
+  useEffect(() => {
+    if (!ready || !playerRef.current || !room) return;
+    if (room.is_playing) {
+      playerRef.current.playVideo?.();
+      window.setTimeout(() => {
+        if (playerRef.current?.getPlayerState?.() !== 1) setBlocked(true);
+      }, 1200);
+    } else {
+      playerRef.current.pauseVideo?.();
+    }
+  }, [room?.is_playing, ready]);
+
+  const opts: YouTubeProps["opts"] = {
+    width: "100%", height: "100%",
+    playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 }
+  };
+
+  if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
+  if (!supabase || !room) return <main className="grid min-h-screen place-items-center bg-[#080b14] p-6 text-center text-slate-300"><div><Radio className="mx-auto mb-3 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลง</h1><p className="mt-2 text-sm text-slate-500">ตรวจสอบลิงก์หรือการตั้งค่า Supabase</p></div></main>;
+
+  return <main className="min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6">
+    <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4">
+      <div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500"><Music2/></div><div><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="text-xs text-slate-500">{room.name}</div></div></div>
+      <span className="rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300">● PLAYER ACTIVE</span>
+    </header>
+    <section className="mx-auto max-w-6xl">
+      <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
+        {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
+        <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
+        <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
+      </div>
+      {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง หลังจากนั้นหน้าต่างนี้จะรับคำสั่งจากรีโมตได้</div>}
+      <p className="mt-4 text-center text-xs text-slate-600">เปิดหน้าต่างนี้ค้างไว้เพื่อให้เพลงเล่นต่อ แม้ปิดหน้าต่างควบคุม</p>
+    </section>
+  </main>;
+}
