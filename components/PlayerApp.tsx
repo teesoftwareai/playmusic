@@ -33,6 +33,7 @@ export default function PlayerApp() {
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const [repeatOne, setRepeatOne] = useState(false);
   const [continuous, setContinuous] = useState(true);
+  const [playbackPrefsLoaded, setPlaybackPrefsLoaded] = useState(false);
   const repeatEndLockRef = useRef(false);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
@@ -61,6 +62,7 @@ export default function PlayerApp() {
         setContinuous(parsed.continuous !== false);
       }
     } catch { /* Keep safe defaults when storage is unavailable. */ }
+    setPlaybackPrefsLoaded(true);
     const sync = (event: StorageEvent) => {
       if (event.key !== key || !event.newValue) return;
       try {
@@ -74,11 +76,11 @@ export default function PlayerApp() {
   }, [roomId]);
 
   useEffect(() => {
-    if (!roomId) return;
+    if (!roomId || !playbackPrefsLoaded) return;
     try {
       window.localStorage.setItem("playmusic-playback-" + roomId, JSON.stringify({ repeatOne, continuous }));
     } catch { /* Playback still works for this session if storage is blocked. */ }
-  }, [roomId, repeatOne, continuous]);
+  }, [roomId, repeatOne, continuous, playbackPrefsLoaded]);
 
   // iOS Safari may suspend embedded YouTube playback when the tab is backgrounded.
   // Detect iPhone/iPad/iPod (including iPadOS desktop-mode user agents).
