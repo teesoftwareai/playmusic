@@ -160,8 +160,8 @@ export default function PlayerApp() {
 
   return <main className="min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6">
     <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4">
-      <div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500"><Music2/></div><div><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
-      <span className="rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300">● PLAYER ACTIVE</span>
+      <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
+      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
     <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
@@ -170,6 +170,17 @@ export default function PlayerApp() {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
+      </div>
+      <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · เล่นตามลำดับ</p></div>
+          <span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">UP NEXT</span>
+        </div>
+        {queue.length ? <ol className="space-y-2">{queue.map((song,index)=><li key={song.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-black/20 p-2.5">
+          <span className="w-5 shrink-0 text-center text-xs tabular-nums text-slate-500">{index+1}</span>
+          {song.thumbnail ? <img src={song.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover"/> : <div className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-white/5"><Music2 size={18} className="text-slate-500"/></div>}
+          <div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel || "YouTube"}</div></div>
+        </li>)}</ol> : <div className="rounded-xl border border-dashed border-white/10 py-6 text-center"><Music2 className="mx-auto text-slate-600" size={24}/><p className="mt-2 text-sm text-slate-400">ยังไม่มีเพลงถัดไป</p><p className="mt-1 text-xs text-slate-600">เพิ่มเพลงจากหน้าควบคุม เพลงจะแสดงที่นี่อัตโนมัติ</p></div>}
       </div>
       {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
         {isIOS
