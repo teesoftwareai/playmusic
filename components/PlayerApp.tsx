@@ -9,6 +9,7 @@ import { Loader2, Music2, Radio, Volume2 } from "lucide-react";
 type Room = {
   id: string;
   name: string;
+  genre?: string;
   current_video_id: string | null;
   current_title: string | null;
   current_channel: string | null;
