@@ -145,6 +145,10 @@ export default function PlayerApp() {
       }
     } catch (error) {
       console.error("PLAYMUSIC: เล่นเพลงถัดไปไม่สำเร็จ", error);
+    } finally {
+      // Keep the lock until the room update AND queue-item deletion finish.
+      // Resetting it on current_video_id changes lets duplicate YouTube
+      // ENDED callbacks advance multiple queue items and empty the queue.
       advanceLockRef.current = false;
     }
   }, [roomId, room?.current_video_id]);
@@ -153,7 +157,6 @@ export default function PlayerApp() {
   // loadVideoById manually: the iframe may already be detached during a
   // React update, causing YouTube's widget API to read iframe.src from null.
   useEffect(() => {
-    advanceLockRef.current = false;
     setReady(false);
     playerRef.current = null;
   }, [room?.current_video_id]);
