@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
-import { QRCodeSVG } from "qrcode.react";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
 import { Search, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, HeartHandshake, X } from "lucide-react";
 
@@ -52,7 +51,6 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [newRoomGenre, setNewRoomGenre] = useState("ลูกทุ่ง");
   const [mini, setMini] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const [showSupportQr, setShowSupportQr] = useState(false);
   const [copied, setCopied] = useState(false);
   const [volume, setVolume] = useState(75);
   const [playerReady, setPlayerReady] = useState(false);
@@ -359,8 +357,6 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       </aside>
     </div>
     {mini && !remote && current && <div className="fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-violet-300/20 bg-[#101322]/95 p-3 shadow-2xl backdrop-blur-xl"><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-[10px] font-bold tracking-widest text-violet-300"><Radio size={13}/> MINI PLAYER</span><button className="text-slate-400 hover:text-white" onClick={()=>setMini(false)}><Maximize2 size={16}/></button></div><div className="mt-2 flex items-center gap-3"><div className="h-12 w-16 overflow-hidden rounded-lg bg-black">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-semibold">{activeSong?.title}</div><div className="truncate text-[10px] text-slate-500">{activeSong?.channel}</div></div><button className={iconBtn} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={15}/> : <Play size={15}/>}</button><button className={iconBtn} onClick={nextSong}><SkipForward size={15}/></button></div></div>}
-    <button type="button" onClick={() => setShowSupportQr(true)} className="fixed bottom-5 left-5 z-[60] inline-flex items-center gap-2 rounded-full border border-emerald-300/30 bg-emerald-500 px-4 py-3 text-sm font-bold text-white shadow-[0_8px_30px_rgba(16,185,129,.35)] transition hover:-translate-y-1 hover:bg-emerald-400" aria-label="สนับสนุนผู้พัฒนาระบบ"><HeartHandshake size={19}/><span>สนับสนุนผู้พัฒนา</span></button>
-    {showSupportQr && <div className="fixed inset-0 z-[80] grid place-items-center bg-black/75 p-4 backdrop-blur-sm" onClick={() => setShowSupportQr(false)}><section role="dialog" aria-modal="true" aria-labelledby="support-title" className="relative w-full max-w-sm rounded-3xl border border-emerald-300/20 bg-[#101827] p-6 text-center shadow-2xl" onClick={event => event.stopPropagation()}><button type="button" onClick={() => setShowSupportQr(false)} className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="ปิด"><X size={19}/></button><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-400/15 text-emerald-300"><HeartHandshake size={30}/></div><h2 id="support-title" className="mt-4 text-xl font-black text-white">สนับสนุนผู้พัฒนาระบบ</h2><p className="mt-2 text-sm leading-6 text-slate-400">ร่วมสนับสนุนค่าใช้จ่ายและการพัฒนา PLAYMUSIC ให้ดียิ่งขึ้น</p><div className="mx-auto mt-5 inline-block rounded-2xl bg-white p-4"><QRCodeSVG value={makePromptPayPayload("0857243350")} size={220} level="M" includeMargin/></div><div className="mt-4 text-xs font-semibold tracking-wide text-emerald-300">PROMPTPAY</div><div className="mt-2 text-base font-black text-white">ว่าที่ร.ต.ธีรพงศ์ พรหมวัง</div><div className="mt-1 text-lg font-black tracking-wider text-white">085-724-3350</div><p className="mt-2 text-[11px] text-slate-500">สแกน QR ด้วยแอปธนาคาร และตรวจสอบชื่อผู้รับก่อนยืนยันการโอน</p></section></div>}
     <footer className="mx-auto max-w-[1500px] px-6 pb-6 text-center text-[10px] leading-6 text-slate-500">พัฒนาโดย: <span className="font-semibold text-violet-300">ครบเครื่องเรื่องไอที</span><span className="mx-2 text-slate-700">·</span><span className="font-semibold text-slate-300">ว่าที่ร.ต.ธีรพงศ์ พรหมวัง</span></footer>
   </main>;
 }
