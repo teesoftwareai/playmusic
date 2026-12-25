@@ -29,6 +29,7 @@ export default function PlayerApp() {
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const playerRef = useRef<any>(null);
 
@@ -50,6 +51,7 @@ export default function PlayerApp() {
   useEffect(() => {
     const ua = navigator.userAgent;
     setIsIOS(/iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+    setIsAndroid(/Android/i.test(ua));
     const onVisibility = () => {
       if (document.visibilityState === "visible" && room?.is_playing && playerRef.current?.getPlayerState?.() !== 1) {
         setPlayerPausedInBackground(true);
@@ -159,6 +161,16 @@ export default function PlayerApp() {
           ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือล็อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
           : "เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง"}
       </div>}
+      {isAndroid && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-4 text-sm text-emerald-100">
+        <div className="font-semibold">การใช้งานบน Android</div>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-emerald-100/85">
+          <li>แตะ ▶ บน YouTube เพื่อเริ่มเล่นครั้งแรก หากเบราว์เซอร์ยังไม่อนุญาต Autoplay</li>
+          <li>ใช้ปุ่มเต็มจอของ YouTube แล้วเลือก Picture in Picture หากมีให้ใช้งาน</li>
+          <li>อนุญาต Picture-in-picture ให้ Chrome ในการตั้งค่า Android หากระบบถาม</li>
+          <li>หากต้องการให้เล่นต่อเมื่อออกจาก Chrome ให้ใช้ PiP และอย่าปิดแท็บหรือปัดปิด Chrome</li>
+        </ol>
+        <p className="mt-2 text-xs text-emerald-100/70">การเล่นเบื้องหลังขึ้นอยู่กับ Android, Chrome, YouTube และสิทธิ์ของวิดีโอ ไม่สามารถรับประกันได้ทุกเครื่อง</p>
+      </div>}
       {isIOS && <div className="mt-4 rounded-xl border border-sky-400/20 bg-sky-400/10 p-4 text-sm text-sky-100">
         <div className="font-semibold">โหมดหน้าต่างลอย (Picture in Picture)</div>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sky-100/85">
@@ -175,7 +187,9 @@ export default function PlayerApp() {
       {isIOS && playerPausedInBackground && <p className="mt-2 text-center text-sm text-amber-300">ตรวจพบว่าเพลงอาจหยุดหลังกลับจากแอปอื่น แตะปุ่มเล่นต่อด้านบน</p>}
       <p className="mt-4 text-center text-xs text-slate-600">{isIOS
         ? "ข้อจำกัด iOS: การเล่นต่อเมื่อสลับแอปขึ้นอยู่กับ Safari และ YouTube Player; Picture in Picture อาจช่วยได้ในอุปกรณ์/เวอร์ชันที่รองรับ"
-        : "เปิดหน้าต่างนี้ค้างไว้เพื่อให้เพลงเล่นต่อ แม้ปิดหน้าต่างควบคุม"}</p>
+        : isAndroid
+          ? "Android: แนะนำให้ใช้ Picture in Picture เพื่อคงวิดีโอไว้ขณะสลับแอป"
+          : "เปิดหน้าต่างนี้ค้างไว้เพื่อให้เพลงเล่นต่อ แม้ปิดหน้าต่างควบคุม"}</p>
     </section>
   </main>;
 }
