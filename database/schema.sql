@@ -9,6 +9,7 @@ create table if not exists public.music_rooms (
   current_title text,
   current_channel text,
   current_thumbnail text,
+  current_requested_by text,
   is_playing boolean not null default false,
   position_seconds integer not null default 0,
   updated_at timestamptz not null default now(),
@@ -22,6 +23,7 @@ create table if not exists public.music_queue (
   title text not null,
   channel text not null default '',
   thumbnail text not null default '',
+  requested_by text not null default '',
   added_at timestamptz not null default now()
 );
 
