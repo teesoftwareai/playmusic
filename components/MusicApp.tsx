@@ -65,7 +65,14 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     setFavoritesLoaded(true);
   }, []);
   useEffect(() => {
-    if (favoritesLoaded) window.localStorage.setItem("playmusic-favorites-v1", JSON.stringify(favorites));
+    if (!favoritesLoaded) return;
+    // Storage can be disabled by privacy settings or embedded browser contexts.
+    // Never let a storage SecurityError crash the whole music app.
+    try {
+      window.localStorage.setItem("playmusic-favorites-v1", JSON.stringify(favorites));
+    } catch (error) {
+      console.warn("PLAYMUSIC: บันทึกรายการโปรดลงเครื่องนี้ไม่ได้", error);
+    }
   }, [favorites, favoritesLoaded]);
   useEffect(() => {
     if (!supabase || !roomId) return;
@@ -179,7 +186,28 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const onPause: YouTubeProps["onPause"] = () => { if (supabase && roomId && room?.is_playing) supabase.from("music_rooms").update({ is_playing: false }).eq("id", roomId); };
   useEffect(() => { if (!remote && playerReady && playerRef.current) { if (room?.is_playing) playerRef.current.playVideo?.(); else playerRef.current.pauseVideo?.(); } }, [room?.is_playing, playerReady, remote]);
   const opts: YouTubeProps["opts"] = { width: "100%", height: "100%", playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 } };
-  const copyLink = async (url: string) => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); };
+  const copyLink = async (url: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const field = document.createElement("textarea");
+        field.value = url;
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.appendChild(field);
+        field.select();
+        const copiedSuccessfully = document.execCommand("copy");
+        field.remove();
+        if (!copiedSuccessfully) throw new Error("เบราว์เซอร์ไม่อนุญาตให้คัดลอกลิงก์");
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch (error) {
+      console.error("PLAYMUSIC: คัดลอกลิงก์ไม่สำเร็จ", error);
+      alert("คัดลอกลิงก์ไม่สำเร็จ กรุณาคัดลอก URL จากแถบที่อยู่");
+    }
+  };
 
   if (loadingRoom) return <div className="min-h-screen grid place-items-center text-slate-400"><Loader2 className="animate-spin mr-2 inline"/> กำลังเชื่อมต่อห้องเพลง...</div>;
   if (roomId && !room && !loadingRoom) return <main className="min-h-screen grid place-items-center p-6"><div className={card + " max-w-md p-8 text-center"}><Radio className="mx-auto mb-4 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลงนี้</h1><p className="mt-2 text-sm text-slate-400">ตรวจสอบ QR Code หรือลิงก์อีกครั้ง</p><button className={primary + " mt-5"} onClick={() => router.push("/")}>กลับหน้าหลัก</button></div></main>;
