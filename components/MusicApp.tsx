@@ -25,7 +25,8 @@ function crc16ccitt(value: string) {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 function makePromptPayPayload(phone: string) {
-  const normalized = phone.replace(/\D/g, "").replace(/^0/, "66");
+  const digits = phone.replace(/\D/g, "");
+  const normalized = digits.startsWith("0") ? "0066" + digits.slice(1) : digits;
   const merchantInfo = tlv("00", "A000000677010111") + tlv("01", normalized);
   const payload = tlv("00", "01") + tlv("01", "11") + tlv("29", merchantInfo) + tlv("53", "764") + tlv("58", "TH") + "6304";
   return payload + crc16ccitt(payload);
