@@ -200,14 +200,16 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     playerWindow.document.body.innerHTML = "<p style='font-family:sans-serif;padding:24px;color:#334155'>กำลังเตรียมเพลง...</p>";
 
     try {
-      const { data, error } = await supabase.from("music_rooms").update({
+      // Do not request returned rows here: Supabase can allow UPDATE while
+      // denying SELECT under RLS. Chaining select().maybeSingle() would then
+      // report no row and incorrectly close the player popup.
+      const { error } = await supabase.from("music_rooms").update({
         current_video_id: song.id, current_title: song.title, current_channel: song.channel,
         current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0,
         updated_at: new Date().toISOString()
-      }).eq("id", roomId).select("id").maybeSingle();
+      }).eq("id", roomId);
 
       if (error) throw new Error(error.message);
-      if (!data) throw new Error("ไม่สามารถบันทึกเพลงลงห้องได้ กรุณาตรวจสอบสิทธิ์แก้ไขข้อมูลห้องใน Supabase");
 
       setRoom(previous => previous ? { ...previous, current_video_id: song.id, current_title: song.title, current_channel: song.channel, current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0 } : previous);
       setQuery("");
@@ -215,8 +217,18 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       playerWindow.location.replace(getShareUrl("/player/" + roomId));
       playerWindow.focus();
     } catch (error) {
-      playerWindow.close();
-      alert("สั่งเล่นเพลงไม่สำเร็จ: " + (error instanceof Error ? error.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง"));
+      // Keep the synchronously-opened popup visible so the user can see
+      // what failed instead of experiencing a silent-looking no-window click.
+      const message = error instanceof Error ? error.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง";
+      try {
+        playerWindow.document.title = "PLAYMUSIC - เปิดเพลงไม่สำเร็จ";
+        playerWindow.document.body.innerHTML = "";
+        const notice = playerWindow.document.createElement("p");
+        notice.textContent = "บันทึกเพลงไม่สำเร็จ: " + message;
+        notice.style.cssText = "font-family:sans-serif;padding:24px;color:#b91c1c;line-height:1.6";
+        playerWindow.document.body.appendChild(notice);
+      } catch { /* The popup may have navigated or been closed by the browser. */ }
+      alert("สั่งเล่นเพลงไม่สำเร็จ: " + message);
     }
   };
   const toggleFavorite = (song: SearchSong) => {
