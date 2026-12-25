@@ -183,19 +183,41 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     }
   };
   const playSongNow = async (song: SearchSong) => {
-    if (!supabase || !roomId) return;
-    // Open the player synchronously inside the click gesture so browsers do not block the popup after the async database request.
-    const playerWindow = window.open(getShareUrl("/player/" + roomId), "playmusic-player-" + roomId, "popup,width=1000,height=650");
-    if (playerWindow) playerWindow.focus();
-    else alert("เบราว์เซอร์บล็อกหน้าต่าง Player กรุณาอนุญาต Pop-ups สำหรับเว็บไซต์นี้ แล้วกดเล่นอีกครั้ง");
-    const { error } = await supabase.from("music_rooms").update({
-      current_video_id: song.id, current_title: song.title, current_channel: song.channel,
-      current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0,
-      updated_at: new Date().toISOString()
-    }).eq("id", roomId);
-    if (error) { alert("สั่งเล่นเพลงไม่สำเร็จ: " + error.message); return; }
-    setRoom(previous => previous ? { ...previous, current_video_id: song.id, current_title: song.title, current_channel: song.channel, current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0 } : previous);
-    setQuery(""); setResults([]);
+    if (!supabase || !roomId) {
+      alert("ไม่พบการเชื่อมต่อห้องเพลง กรุณารีเฟรชหน้าแล้วลองอีกครั้ง");
+      return;
+    }
+
+    // Reserve the popup synchronously during the click gesture. Navigate it
+    // only after Supabase confirms the selected track, avoiding a stale
+    // player page that loads before the room has been updated.
+    const playerWindow = window.open("about:blank", "playmusic-player-" + roomId, "popup,width=1000,height=650");
+    if (!playerWindow) {
+      alert("เบราว์เซอร์บล็อกหน้าต่าง Player กรุณาอนุญาต Pop-ups สำหรับเว็บไซต์นี้ แล้วกดเล่นอีกครั้ง");
+      return;
+    }
+    playerWindow.document.title = "กำลังเปิด PLAYMUSIC...";
+    playerWindow.document.body.innerHTML = "<p style='font-family:sans-serif;padding:24px;color:#334155'>กำลังเตรียมเพลง...</p>";
+
+    try {
+      const { data, error } = await supabase.from("music_rooms").update({
+        current_video_id: song.id, current_title: song.title, current_channel: song.channel,
+        current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0,
+        updated_at: new Date().toISOString()
+      }).eq("id", roomId).select("id").maybeSingle();
+
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error("ไม่สามารถบันทึกเพลงลงห้องได้ กรุณาตรวจสอบสิทธิ์แก้ไขข้อมูลห้องใน Supabase");
+
+      setRoom(previous => previous ? { ...previous, current_video_id: song.id, current_title: song.title, current_channel: song.channel, current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0 } : previous);
+      setQuery("");
+      setResults([]);
+      playerWindow.location.replace(getShareUrl("/player/" + roomId));
+      playerWindow.focus();
+    } catch (error) {
+      playerWindow.close();
+      alert("สั่งเล่นเพลงไม่สำเร็จ: " + (error instanceof Error ? error.message : "เกิดข้อผิดพลาด กรุณาลองอีกครั้ง"));
+    }
   };
   const toggleFavorite = (song: SearchSong) => {
     const next = favorites.some(item => item.id === song.id)
