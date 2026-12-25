@@ -3,8 +3,11 @@
   "short_name": "PLAYMUSIC",
   "description": "Shared YouTube music player and remote",
   "start_url": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#080b14",
   "theme_color": "#080b14",
-  "icons": []
+  "icons": [],
+  "display_override": [
+    "browser"
+  ]
 }
