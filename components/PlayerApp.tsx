@@ -103,16 +103,14 @@ export default function PlayerApp() {
     }
     setReady(true);
     event.target.setVolume(volume);
-    if (room?.is_playing) {
-      if (isIOS) {
-        // On iOS, require a direct user gesture instead of relying on autoplay.
-        setBlocked(true);
-      } else {
-        event.target.playVideo();
-        window.setTimeout(() => {
-          if (event.target.getPlayerState?.() !== 1) setBlocked(true);
-        }, 1200);
-      }
+    if (room?.is_playing && !isIOS) {
+      event.target.playVideo();
+      window.setTimeout(() => {
+        if (event.target.getPlayerState?.() !== 1) setBlocked(true);
+      }, 1200);
+    } else if (room?.is_playing && isIOS) {
+      // iOS requires tapping the native Play control inside the YouTube iframe.
+      setBlocked(true);
     }
   };
   const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
@@ -121,6 +119,8 @@ export default function PlayerApp() {
     if (!ready || !playerRef.current || !room) return;
     if (room.is_playing) {
       if (isIOS) {
+        // Do not call playVideo from an external HTML button: iOS Safari may
+        // reject it because the gesture did not originate inside the iframe.
         setBlocked(true);
       } else {
         playerRef.current.playVideo?.();
@@ -135,7 +135,7 @@ export default function PlayerApp() {
 
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
-    playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
+    playerVars: { autoplay: 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
   };
 
   if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
@@ -168,20 +168,10 @@ export default function PlayerApp() {
         </ol>
         <p className="mt-2 text-xs text-sky-100/70">ปุ่ม PiP เป็นของ iOS/YouTube และอาจไม่แสดงในบางวิดีโอ บัญชี หรือเวอร์ชัน Safari; หน้าเว็บไม่สามารถบังคับเปิดหน้าต่างลอยจาก iframe ของ YouTube ได้</p>
       </div>}
-      {isIOS && room.is_playing && <button
-        type="button"
-        onClick={() => {
-          // This call is intentionally made directly from the tap gesture.
-          playerRef.current?.playVideo?.();
-          setPlayerPausedInBackground(false);
-          window.setTimeout(() => {
-            if (playerRef.current?.getPlayerState?.() !== 1) setBlocked(true);
-          }, 900);
-        }}
-        className="mt-3 w-full rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white active:bg-violet-700"
-      >
-        แตะเพื่อเริ่มเพลง / เล่นต่อบน iPhone
-      </button>}
+      {isIOS && room.current_video_id && <div className="mt-3 rounded-xl border border-violet-400/25 bg-violet-500/10 p-4 text-sm text-violet-100">
+        <div className="font-semibold">เริ่มเล่นบน iPhone</div>
+        <p className="mt-1">แตะปุ่ม ▶ ที่อยู่ภายในวิดีโอ YouTube โดยตรงเพื่อเริ่มเพลง การกดปุ่มควบคุมจากภายนอกวิดีโออาจถูก Safari ปฏิเสธ</p>
+      </div>}
       {isIOS && playerPausedInBackground && <p className="mt-2 text-center text-sm text-amber-300">ตรวจพบว่าเพลงอาจหยุดหลังกลับจากแอปอื่น แตะปุ่มเล่นต่อด้านบน</p>}
       <p className="mt-4 text-center text-xs text-slate-600">{isIOS
         ? "ข้อจำกัด iOS: การเล่นต่อเมื่อสลับแอปขึ้นอยู่กับ Safari และ YouTube Player; Picture in Picture อาจช่วยได้ในอุปกรณ์/เวอร์ชันที่รองรับ"
