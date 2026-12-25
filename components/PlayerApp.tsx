@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { Loader2, Music2, Radio, Volume2 } from "lucide-react";
+import { ArrowLeft, Loader2, Music2, Radio, Volume2 } from "lucide-react";
 
 type Room = {
   id: string;
@@ -116,6 +116,21 @@ export default function PlayerApp() {
     }
   };
   const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
+
+  const goBack = () => {
+    // The player is normally opened as a popup from the control window.
+    // Close that popup to return to the still-open control window.
+    if (window.opener && !window.opener.closed) {
+      window.close();
+      return;
+    }
+    // If opened directly as a tab, return to the previous page when possible.
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.assign("/");
+    }
+  };
 
   useEffect(() => {
     if (!ready || !playerRef.current || !room) return;
