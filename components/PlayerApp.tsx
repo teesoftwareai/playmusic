@@ -108,7 +108,7 @@ export default function PlayerApp() {
 
   return <main className="min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6">
     <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4">
-      <div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500"><Music2/></div><div><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="text-xs text-slate-500">{room.name}</div></div></div>
+      <div className="flex items-center gap-3"><div className="grid h-10 w-10 place-items-center rounded-xl bg-violet-500"><Music2/></div><div><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
       <span className="rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300">● PLAYER ACTIVE</span>
     </header>
     <section className="mx-auto max-w-6xl">
