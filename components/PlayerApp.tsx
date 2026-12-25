@@ -108,7 +108,7 @@ export default function PlayerApp() {
   }, [room?.current_video_id, ready]);
 
   useEffect(() => {
-    if (!ready || !room?.is_playing || !room.current_video_id || !playerRef.current) return;
+    if (!ready || !room?.is_playing || !room.current_video_id || !playerRef.current || queue.length === 0) return;
     const timer = window.setInterval(() => {
       const player = playerRef.current;
       if (!player || player.getPlayerState?.() !== 1 || advanceLockRef.current) return;
@@ -119,7 +119,7 @@ export default function PlayerApp() {
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [ready, room?.is_playing, room?.current_video_id, advance]);
+  }, [ready, room?.is_playing, room?.current_video_id, queue.length, advance]);
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
