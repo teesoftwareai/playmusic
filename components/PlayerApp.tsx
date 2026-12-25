@@ -113,8 +113,9 @@ export default function PlayerApp() {
   // Announce newly added queue items immediately, not only when playback starts.
   // Existing queue rows on initial page load are intentionally not announced.
   useEffect(() => {
-    if (!supabase || !roomId) return;
-    const channel = supabase
+    const client = supabase;
+    if (!client || !roomId) return;
+    const channel = client
       .channel("music-queue-announcements-" + roomId)
       .on("postgres_changes", {
         event: "INSERT",
@@ -142,7 +143,7 @@ export default function PlayerApp() {
         window.speechSynthesis.speak(utterance);
       })
       .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    return () => { void client.removeChannel(channel); };
   }, [roomId, announcementPrefsLoaded, announcementsEnabled]);
 
   const testAnnouncement = () => {
