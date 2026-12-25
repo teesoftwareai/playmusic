@@ -66,7 +66,6 @@ export default function PlayerApp() {
       if (event.key !== key || !event.newValue) return;
       try {
         const parsed = JSON.parse(event.newValue);
-        setRepeatOne(parsed.repeatOne === true);
         setContinuous(parsed.continuous !== false);
       } catch { /* Ignore invalid preference data. */ }
     };
@@ -150,7 +149,7 @@ export default function PlayerApp() {
         } : prev);
 
         queuePlaybackRef.current = { id: nextSong.id, videoId: nextSong.video_id, repeated: false };
-      } else {      } else {
+      } else {
         const { error: roomError } = await supabase.from("music_rooms").update({
           current_video_id: null,
           current_title: null,
@@ -174,9 +173,7 @@ export default function PlayerApp() {
     } catch (error) {
       console.error("PLAYMUSIC: เล่นเพลงถัดไปไม่สำเร็จ", error);
     } finally {
-      // Keep the lock until the room update AND queue-item deletion finish.
-      // Resetting it on current_video_id changes lets duplicate YouTube
-      // ENDED callbacks advance multiple queue items and empty the queue.
+      // Prevent overlapping queue advances while the room is being updated.
       advanceLockRef.current = false;
     }
   }, [roomId, room?.current_video_id]);
