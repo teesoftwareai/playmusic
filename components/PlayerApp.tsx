@@ -28,6 +28,8 @@ export default function PlayerApp() {
   const [volume, setVolume] = useState(75);
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
+  const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const playerRef = useRef<any>(null);
 
   const refresh = useCallback(async () => {
@@ -42,6 +44,20 @@ export default function PlayerApp() {
   }, [roomId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // iOS Safari may suspend embedded YouTube playback when the tab is backgrounded.
+  // Detect iPhone/iPad/iPod (including iPadOS desktop-mode user agents).
+  useEffect(() => {
+    const ua = navigator.userAgent;
+    setIsIOS(/iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && room?.is_playing && playerRef.current?.getPlayerState?.() !== 1) {
+        setPlayerPausedInBackground(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [room?.is_playing]);
 
   useEffect(() => {
     if (!supabase || !roomId) return;
@@ -79,10 +95,15 @@ export default function PlayerApp() {
     setReady(true);
     event.target.setVolume(volume);
     if (room?.is_playing) {
-      event.target.playVideo();
-      window.setTimeout(() => {
-        if (event.target.getPlayerState?.() !== 1) setBlocked(true);
-      }, 1200);
+      if (isIOS) {
+        // On iOS, require a direct user gesture instead of relying on autoplay.
+        setBlocked(true);
+      } else {
+        event.target.playVideo();
+        window.setTimeout(() => {
+          if (event.target.getPlayerState?.() !== 1) setBlocked(true);
+        }, 1200);
+      }
     }
   };
   const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
@@ -90,14 +111,18 @@ export default function PlayerApp() {
   useEffect(() => {
     if (!ready || !playerRef.current || !room) return;
     if (room.is_playing) {
-      playerRef.current.playVideo?.();
-      window.setTimeout(() => {
-        if (playerRef.current?.getPlayerState?.() !== 1) setBlocked(true);
-      }, 1200);
+      if (isIOS) {
+        setBlocked(true);
+      } else {
+        playerRef.current.playVideo?.();
+        window.setTimeout(() => {
+          if (playerRef.current?.getPlayerState?.() !== 1) setBlocked(true);
+        }, 1200);
+      }
     } else {
       playerRef.current.pauseVideo?.();
     }
-  }, [room?.is_playing, ready]);
+  }, [room?.is_playing, ready, isIOS]);
 
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
@@ -120,8 +145,29 @@ export default function PlayerApp() {
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
       </div>
-      {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง หลังจากนั้นหน้าต่างนี้จะรับคำสั่งจากรีโมตได้</div>}
-      <p className="mt-4 text-center text-xs text-slate-600">เปิดหน้าต่างนี้ค้างไว้เพื่อให้เพลงเล่นต่อ แม้ปิดหน้าต่างควบคุม</p>
+      {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
+        {isIOS
+          ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือ锁อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
+          : "เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง"}
+      </div>}
+      {isIOS && room.is_playing && <button
+        type="button"
+        onClick={() => {
+          // This call is intentionally made directly from the tap gesture.
+          playerRef.current?.playVideo?.();
+          setPlayerPausedInBackground(false);
+          window.setTimeout(() => {
+            if (playerRef.current?.getPlayerState?.() !== 1) setBlocked(true);
+          }, 900);
+        }}
+        className="mt-3 w-full rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white active:bg-violet-700"
+      >
+        แตะเพื่อเริ่มเพลง / เล่นต่อบน iPhone
+      </button>}
+      {isIOS && playerPausedInBackground && <p className="mt-2 text-center text-sm text-amber-300">ตรวจพบว่าเพลงอาจหยุดหลังกลับจากแอปอื่น แตะปุ่มเล่นต่อด้านบน</p>}
+      <p className="mt-4 text-center text-xs text-slate-600">{isIOS
+        ? "ข้อจำกัด iOS: การเล่นต่อเมื่อสลับแอปขึ้นอยู่กับ Safari และ YouTube Player; Picture in Picture อาจช่วยได้ในอุปกรณ์/เวอร์ชันที่รองรับ"
+        : "เปิดหน้าต่างนี้ค้างไว้เพื่อให้เพลงเล่นต่อ แม้ปิดหน้าต่างควบคุม"}</p>
     </section>
   </main>;
 }
