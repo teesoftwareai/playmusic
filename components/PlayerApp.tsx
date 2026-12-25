@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { ArrowLeft, Loader2, Music2, Radio, Volume2 } from "lucide-react";
+import { ArrowLeft, Loader2, Music2, Radio, Volume2, Repeat, Repeat1 } from "lucide-react";
 
 type Room = {
   id: string;
@@ -31,6 +31,9 @@ export default function PlayerApp() {
   const [isIOS, setIsIOS] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
+  const [repeatOne, setRepeatOne] = useState(false);
+  const [continuous, setContinuous] = useState(true);
+  const repeatEndLockRef = useRef(false);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
 
@@ -46,6 +49,36 @@ export default function PlayerApp() {
   }, [roomId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!roomId) return;
+    const key = "playmusic-playback-" + roomId;
+    try {
+      const saved = window.localStorage.getItem(key);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setRepeatOne(parsed.repeatOne === true);
+        setContinuous(parsed.continuous !== false);
+      }
+    } catch { /* Keep safe defaults when storage is unavailable. */ }
+    const sync = (event: StorageEvent) => {
+      if (event.key !== key || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        setRepeatOne(parsed.repeatOne === true);
+        setContinuous(parsed.continuous !== false);
+      } catch { /* Ignore invalid preference data. */ }
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!roomId) return;
+    try {
+      window.localStorage.setItem("playmusic-playback-" + roomId, JSON.stringify({ repeatOne, continuous }));
+    } catch { /* Playback still works for this session if storage is blocked. */ }
+  }, [roomId, repeatOne, continuous]);
 
   // iOS Safari may suspend embedded YouTube playback when the tab is backgrounded.
   // Detect iPhone/iPad/iPod (including iPadOS desktop-mode user agents).
@@ -162,7 +195,7 @@ export default function PlayerApp() {
   }, [room?.current_video_id]);
 
   useEffect(() => {
-    if (!ready || !room?.is_playing || !room.current_video_id || !playerRef.current || queue.length === 0) return;
+    if (!ready || !continuous || repeatOne || !room?.is_playing || !room.current_video_id || !playerRef.current || queue.length === 0) return;
     const timer = window.setInterval(() => {
       const player = playerRef.current;
       if (!player || player.getPlayerState?.() !== 1 || advanceLockRef.current) return;
@@ -173,7 +206,7 @@ export default function PlayerApp() {
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [ready, room?.is_playing, room?.current_video_id, queue.length, advance]);
+  }, [ready, continuous, repeatOne, room?.is_playing, room?.current_video_id, queue.length, advance]);
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
@@ -198,10 +231,23 @@ export default function PlayerApp() {
       setBlocked(true);
     }
   };
-  const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
+  const handleEnded = useCallback(() => {
+    if (repeatOne) {
+      if (repeatEndLockRef.current) return;
+      repeatEndLockRef.current = true;
+      playerRef.current?.seekTo?.(0, true);
+      playerRef.current?.playVideo?.();
+      window.setTimeout(() => { repeatEndLockRef.current = false; }, 1200);
+      return;
+    }
+    if (continuous) { void advance(); return; }
+    if (supabase && roomId) void supabase.from("music_rooms").update({ is_playing: false, updated_at: new Date().toISOString() }).eq("id", roomId);
+    setRoom(prev => prev ? { ...prev, is_playing: false } : prev);
+  }, [repeatOne, continuous, advance, roomId]);
+
+  const onEnd: YouTubeProps["onEnd"] = () => { handleEnded(); };
   const onStateChange: YouTubeProps["onStateChange"] = event => {
-    // YouTube state 0 = ENDED. This is an additional fallback for onEnd.
-    if (event.data === 0) void advance();
+    if (event.data === 0) handleEnded();
   };
 
   const goBack = () => {
@@ -258,6 +304,11 @@ export default function PlayerApp() {
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
       </div>
+      <div className="mt-3 flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[.04] p-3">
+        <button type="button" aria-pressed={repeatOne} onClick={() => setRepeatOne(value => !value)} className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition ${repeatOne ? "border-violet-300/50 bg-violet-500/25 text-violet-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10"}`}><Repeat1 size={17}/> เล่นซ้ำ {repeatOne ? "เปิด" : "ปิด"}</button>
+        <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition ${continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10"}`}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{repeatOne ? "เปิดเล่นซ้ำ: เพลงปัจจุบันจะวนซ้ำ และยังไม่ข้ามไปเพลงถัดไป" : continuous ? "เปิดเล่นต่อเนื่อง: เพลงจบแล้วจะเล่นเพลงถัดไปในคิวอัตโนมัติ" : "ปิดทั้งสองโหมด: เมื่อเพลงจบ เครื่องเล่นจะหยุดรอ"}</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · เล่นตามลำดับ</p></div>
