@@ -34,6 +34,10 @@ export default function PlayerApp() {
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const [continuous, setContinuous] = useState(true);
   const [playbackPrefsLoaded, setPlaybackPrefsLoaded] = useState(false);
+  const [announcementsEnabled, setAnnouncementsEnabled] = useState(true);
+  const [announcementPrefsLoaded, setAnnouncementPrefsLoaded] = useState(false);
+  const [thaiVoiceAvailable, setThaiVoiceAvailable] = useState(false);
+  const lastAnnouncedVideoRef = useRef<string | null>(null);
   const endedLockRef = useRef(false);
   const queuePlaybackRef = useRef<{ id: string; videoId: string; repeated: boolean } | null>(null);
   const playerRef = useRef<any>(null);
@@ -51,6 +55,73 @@ export default function PlayerApp() {
   }, [roomId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // Spoken song announcements use the browser's built-in Thai text-to-speech.
+  // The preference is stored per room and is enabled by default.
+  useEffect(() => {
+    if (!roomId) return;
+    try {
+      setAnnouncementsEnabled(window.localStorage.getItem("playmusic-announcements-" + roomId) !== "off");
+    } catch { /* Keep announcements enabled for this page session. */ }
+    setAnnouncementPrefsLoaded(true);
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!announcementPrefsLoaded || !roomId) return;
+    try {
+      window.localStorage.setItem("playmusic-announcements-" + roomId, announcementsEnabled ? "on" : "off");
+    } catch { /* Preference remains active for this page session. */ }
+  }, [announcementPrefsLoaded, announcementsEnabled, roomId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const updateVoices = () => {
+      setThaiVoiceAvailable(window.speechSynthesis.getVoices().some(voice => voice.lang.toLowerCase().startsWith("th")));
+    };
+    updateVoices();
+    window.speechSynthesis.addEventListener?.("voiceschanged", updateVoices);
+    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", updateVoices);
+  }, []);
+
+  useEffect(() => {
+    const videoId = room?.current_video_id;
+    if (!announcementPrefsLoaded || !videoId || !room?.is_playing) {
+      if (!videoId) lastAnnouncedVideoRef.current = null;
+      return;
+    }
+    if (lastAnnouncedVideoRef.current === videoId) return;
+    lastAnnouncedVideoRef.current = videoId;
+    if (!announcementsEnabled || !("speechSynthesis" in window)) return;
+
+    const title = (room.current_title || "เพลงที่กำลังเล่น").trim();
+    const requester = (room.current_requested_by || "").trim();
+    const message = requester
+      ? "กำลังเล่นเพลง " + title + " คิวของ " + requester
+      : "กำลังเล่นเพลง " + title;
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = "th-TH";
+    utterance.rate = 0.95;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    const thaiVoice = window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith("th"));
+    if (thaiVoice) utterance.voice = thaiVoice;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  }, [room?.current_video_id, room?.current_title, room?.current_requested_by, room?.is_playing, announcementPrefsLoaded, announcementsEnabled]);
+
+  const testAnnouncement = () => {
+    if (!("speechSynthesis" in window)) {
+      alert("เบราว์เซอร์นี้ไม่รองรับระบบอ่านออกเสียง กรุณาใช้ Chrome หรือ Edge เวอร์ชันล่าสุด");
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance("ทดสอบระบบเสียงประกาศ PLAYMUSIC เพลงที่กำลังเล่น และชื่อผู้ขอเพลง");
+    utterance.lang = "th-TH";
+    utterance.rate = 0.95;
+    const thaiVoice = window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith("th"));
+    if (thaiVoice) utterance.voice = thaiVoice;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  };
 
   useEffect(() => {
     if (!roomId) return;
@@ -326,9 +397,12 @@ export default function PlayerApp() {
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div><div className="mt-1 text-xs font-semibold text-violet-300">คิวของ: {room.current_requested_by || "ไม่ระบุชื่อ"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[.04] p-3">
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[.04] p-3">
+        <button type="button" aria-pressed={announcementsEnabled} onClick={() => setAnnouncementsEnabled(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (announcementsEnabled ? "border-violet-300/40 bg-violet-500/15 text-violet-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Volume2 size={17}/> เสียงประกาศ {announcementsEnabled ? "เปิด" : "ปิด"}</button>
+        <button type="button" onClick={testAnnouncement} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10">ทดสอบเสียง</button>
         <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
       </div>
+      <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อเริ่มเพลงใหม่ ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงเป็นภาษาไทย" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
       <p className="mt-2 text-xs text-slate-500">เพลงจากคิวจะเล่น 2 รอบอัตโนมัติ จากนั้นลบเฉพาะเพลงที่เล่นจบแล้วออกจากคิว</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
