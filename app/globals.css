@@ -12,3 +12,26 @@ button { transition: .18s ease; }
 .soft-grid { background-image: linear-gradient(rgba(148,163,184,.035) 1px, transparent 1px), linear-gradient(90deg,rgba(148,163,184,.035) 1px,transparent 1px); background-size: 34px 34px; }
 .range { accent-color: #a78bfa; }
 .player-frame iframe { width: 100%; height: 100%; border: 0; border-radius: 16px; }
+
+/* Lightweight music artwork motion */
+.music-disc {
+  animation: music-disc-spin 12s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+.equalizer-bar {
+  animation: equalizer-pulse 780ms ease-in-out infinite alternate;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+@keyframes music-disc-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes equalizer-pulse {
+  from { transform: scaleY(.28); opacity: .55; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .music-disc, .equalizer-bar { animation: none; }
+}
