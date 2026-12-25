@@ -32,6 +32,7 @@ export default function PlayerApp() {
   const [isAndroid, setIsAndroid] = useState(false);
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const playerRef = useRef<any>(null);
+  const advanceLockRef = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!supabase || !roomId) { setLoading(false); return; }
@@ -76,7 +77,9 @@ export default function PlayerApp() {
   }, [roomId]);
 
   const advance = useCallback(async () => {
-    if (!supabase || !roomId) return;
+    if (!supabase || !roomId || !room?.current_video_id || advanceLockRef.current) return;
+    // Prevent the 2-second pre-end check and YouTube onEnd from advancing twice.
+    advanceLockRef.current = true;
     const { data } = await supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true }).limit(1).maybeSingle();
     if (data) {
       await supabase.from("music_queue").delete().eq("id", data.id);
@@ -90,7 +93,27 @@ export default function PlayerApp() {
         current_thumbnail: null, is_playing: false, position_seconds: 0, updated_at: new Date().toISOString()
       }).eq("id", roomId);
     }
-  }, [roomId]);
+  }, [roomId, room?.current_video_id]);
+
+  // Start the next queued song when the current YouTube video has ~2 seconds left.
+  // onEnd remains as a fallback for videos whose duration cannot be read.
+  useEffect(() => {
+    advanceLockRef.current = false;
+  }, [room?.current_video_id]);
+
+  useEffect(() => {
+    if (!ready || !room?.is_playing || !room.current_video_id || !playerRef.current) return;
+    const timer = window.setInterval(() => {
+      const player = playerRef.current;
+      if (!player || player.getPlayerState?.() !== 1 || advanceLockRef.current) return;
+      const duration = Number(player.getDuration?.() || 0);
+      const current = Number(player.getCurrentTime?.() || 0);
+      if (duration > 0 && current > 0 && duration - current <= 2.0) {
+        void advance();
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [ready, room?.is_playing, room?.current_video_id, advance]);
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
