@@ -146,6 +146,7 @@ export default function PlayerApp() {
           current_title: nextSong.title,
           current_channel: nextSong.channel,
           current_thumbnail: nextSong.thumbnail,
+          current_requested_by: nextSong.requested_by || null,
           is_playing: true,
           position_seconds: 0
         } : prev);
@@ -169,6 +170,7 @@ export default function PlayerApp() {
           current_title: null,
           current_channel: null,
           current_thumbnail: null,
+          current_requested_by: null,
           is_playing: false,
           position_seconds: 0
         } : prev);
