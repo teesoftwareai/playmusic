@@ -14,10 +14,11 @@ type Room = {
   current_title: string | null;
   current_channel: string | null;
   current_thumbnail: string | null;
+  current_requested_by?: string | null;
   is_playing: boolean;
   position_seconds: number;
 };
-type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string };
+type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string };
 
 export default function PlayerApp() {
   const params = useParams<{ roomId: string }>();
@@ -132,6 +133,7 @@ export default function PlayerApp() {
           current_title: nextSong.title,
           current_channel: nextSong.channel,
           current_thumbnail: nextSong.thumbnail,
+          current_requested_by: nextSong.requested_by || null,
           is_playing: true,
           position_seconds: 0,
           updated_at: new Date().toISOString()
@@ -155,6 +157,7 @@ export default function PlayerApp() {
           current_title: null,
           current_channel: null,
           current_thumbnail: null,
+          current_requested_by: null,
           is_playing: false,
           position_seconds: 0,
           updated_at: new Date().toISOString()
@@ -318,7 +321,7 @@ export default function PlayerApp() {
         {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
-        <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
+        <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div><div className="mt-1 text-xs font-semibold text-violet-300">คิวของ: {room.current_requested_by || "ไม่ระบุชื่อ"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
       </div>
       <div className="mt-3 flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[.04] p-3">
@@ -333,7 +336,7 @@ export default function PlayerApp() {
         {queue.length ? <ol className="space-y-2">{queue.map((song,index)=><li key={song.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-black/20 p-2.5">
           <span className="w-5 shrink-0 text-center text-xs tabular-nums text-slate-500">{index+1}</span>
           {song.thumbnail ? <img src={song.thumbnail} alt="" className="h-12 w-20 shrink-0 rounded-lg object-cover"/> : <div className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-white/5"><Music2 size={18} className="text-slate-500"/></div>}
-          <div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel || "YouTube"}</div></div>
+          <div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel || "YouTube"}</div><div className="mt-1 text-[11px] font-semibold text-violet-300">ขอโดย: {song.requested_by || "ไม่ระบุชื่อ"}</div></div>
         </li>)}</ol> : <div className="rounded-xl border border-dashed border-white/10 py-6 text-center"><Music2 className="mx-auto text-slate-600" size={24}/><p className="mt-2 text-sm text-slate-400">ยังไม่มีเพลงถัดไป</p><p className="mt-1 text-xs text-slate-600">เพิ่มเพลงจากหน้าควบคุม เพลงจะแสดงที่นี่อัตโนมัติ</p></div>}
       </div>
       {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
