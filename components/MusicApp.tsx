@@ -21,6 +21,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [room, setRoom] = useState<Room | null>(null);
   const [queue, setQueue] = useState<Song[]>([]);
   const [deletingSongIds, setDeletingSongIds] = useState<string[]>([]);
+  const [addingSongIds, setAddingSongIds] = useState<string[]>([]);
   const [loadingRoom, setLoadingRoom] = useState(Boolean(roomId));
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchSong[]>([]);
@@ -114,42 +115,52 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     router.push("/room/" + data.id);
   };
   const addSong = async (song: SearchSong) => {
-    if (!supabase || !roomId) return;
-    const item = { room_id: roomId, video_id: song.id, title: song.title, channel: song.channel, thumbnail: song.thumbnail };
+    if (!roomId) { alert("กรุณาเปิดห้องเพลงก่อนเพิ่มคิว"); return; }
+    if (!supabase) { alert("ยังเชื่อมต่อ Supabase ไม่ได้ กรุณาตรวจสอบ Environment Variables และการ Deploy"); return; }
+    if (addingSongIds.includes(song.id)) return;
 
-    // When the room is idle, start the first selected song immediately and
-    // update local state as well as Supabase. Without the local update, a
-    // fast second click can still see the stale empty room and overwrite it.
-    if (!room?.current_video_id) {
-      const nextRoomState = {
-        current_video_id: song.id,
-        current_title: song.title,
-        current_channel: song.channel,
-        current_thumbnail: song.thumbnail,
-        is_playing: true,
-        position_seconds: 0,
-        updated_at: new Date().toISOString()
-      };
-      const { data, error } = await supabase
-        .from("music_rooms")
-        .update(nextRoomState)
-        .eq("id", roomId)
-        .select("*")
-        .maybeSingle();
-      if (error) { alert("เพิ่มเพลงแรกไม่สำเร็จ: " + error.message); return; }
-      setRoom(previous => previous ? { ...previous, ...(data || nextRoomState) } : previous);
-    } else {
-      const { data, error } = await supabase
-        .from("music_queue")
-        .insert(item)
-        .select("*")
-        .single();
-      if (error) { alert("เพิ่มเพลงเข้าคิวไม่สำเร็จ: " + error.message); return; }
-      if (data) setQueue(previous => previous.some(existing => existing.id === data.id) ? previous : [...previous, data as Song]);
+    setAddingSongIds(previous => [...previous, song.id]);
+    try {
+      const item = { room_id: roomId, video_id: song.id, title: song.title, channel: song.channel, thumbnail: song.thumbnail };
+
+      // If the room is idle, make the selected song the current track.
+      if (!room?.current_video_id) {
+        const nextRoomState = {
+          current_video_id: song.id,
+          current_title: song.title,
+          current_channel: song.channel,
+          current_thumbnail: song.thumbnail,
+          is_playing: true,
+          position_seconds: 0,
+          updated_at: new Date().toISOString()
+        };
+        const { data, error } = await supabase
+          .from("music_rooms")
+          .update(nextRoomState)
+          .eq("id", roomId)
+          .select("*")
+          .maybeSingle();
+        if (error) throw new Error("เพิ่มเพลงแรกไม่สำเร็จ: " + error.message);
+        if (!data) throw new Error("ไม่พบห้องเพลงหรือไม่มีสิทธิ์แก้ไขห้องใน Supabase");
+        setRoom(data as Room);
+      } else {
+        const { data, error } = await supabase
+          .from("music_queue")
+          .insert(item)
+          .select("*")
+          .single();
+        if (error) throw new Error("เพิ่มเพลงเข้าคิวไม่สำเร็จ: " + error.message);
+        if (!data) throw new Error("Supabase ไม่ส่งข้อมูลยืนยันการเพิ่มเพลง");
+        setQueue(previous => previous.some(existing => existing.id === data.id) ? previous : [...previous, data as Song]);
+      }
+
+      setQuery("");
+      setResults([]);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "เพิ่มเพลงไม่สำเร็จ กรุณาลองอีกครั้ง");
+    } finally {
+      setAddingSongIds(previous => previous.filter(id => id !== song.id));
     }
-
-    setQuery("");
-    setResults([]);
   };
   const playSongNow = async (song: SearchSong) => {
     if (!supabase || !roomId) return;
@@ -163,9 +174,16 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     setQuery(""); setResults([]);
   };
   const toggleFavorite = (song: SearchSong) => {
-    setFavorites(previous => previous.some(item => item.id === song.id)
-      ? previous.filter(item => item.id !== song.id)
-      : [song, ...previous]);
+    const next = favorites.some(item => item.id === song.id)
+      ? favorites.filter(item => item.id !== song.id)
+      : [song, ...favorites];
+    setFavorites(next);
+    setFavoritesLoaded(true);
+    try {
+      window.localStorage.setItem("playmusic-favorites-v1", JSON.stringify(next));
+    } catch {
+      alert("บันทึกรายการโปรดไว้ในเครื่องนี้ไม่ได้ เนื่องจากเบราว์เซอร์จำกัดพื้นที่จัดเก็บ แต่รายการยังแสดงอยู่จนกว่าจะปิดหน้านี้");
+    }
   };
   const setPlayback = async (playing: boolean) => {
     if (!supabase || !roomId) return;
@@ -262,7 +280,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
           <p className="mt-3 text-[11px] leading-5 text-amber-200/80">หมายเหตุ: ต้องเปิดหน้าต่าง Player ค้างไว้ หากปิด Player เองหรือปิดเบราว์เซอร์ เพลงจะหยุดตามปกติ</p>
         </div>}
         {remote && <div className={card+" p-5"}><div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-violet-300"><Smartphone size={16}/> REMOTE CONTROL</div><h1 className="mt-3 text-2xl font-black">ควบคุมเพลงจากมือถือ</h1><p className="mt-1 text-sm text-slate-400">เพิ่มเพลงและจัดการคิวบนเครื่องเล่นหลักแบบเรียลไทม์</p><div className="mt-5 flex items-center gap-3 rounded-xl bg-white/[.04] p-3"><div className="h-14 w-14 overflow-hidden rounded-lg bg-slate-800">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="text-[10px] text-violet-300">NOW PLAYING</div><div className="mt-1 truncate text-sm font-bold">{activeSong?.title || "ยังไม่มีเพลง"}</div><div className="truncate text-xs text-slate-500">{activeSong?.channel || "—"}</div></div></div><div className="mt-4 grid grid-cols-2 gap-2"><button className={primary} disabled={!current} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={17}/> : <Play size={17}/>} {room?.is_playing ? "หยุดชั่วคราว" : "เล่นเพลง"}</button><button className={secondary} disabled={!current} onClick={nextSong}><SkipForward size={17}/> เพลงถัดไป</button></div></div>}
-        <div className={card+" p-4 sm:p-5"}><div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><Search size={18} className="text-violet-300"/> ค้นหาเพลงจาก YouTube</h2><p className="mt-1 text-xs text-slate-500">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อเริ่มค้นหา</p></div><span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-300">YOUTUBE</span></div><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ค้นหาชื่อเพลง ศิลปิน หรือคำค้น..." className="w-full rounded-xl border border-white/10 bg-black/25 py-3.5 pl-11 pr-12 text-sm outline-none transition focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/10"/>{searching && <Loader2 className="absolute right-4 top-1/2 animate-spin text-violet-300" size={18}/>}</div>{searchError && <p className="mt-3 text-sm text-rose-300">{searchError}</p>}{query.trim().length > 0 && query.trim().length < 3 && <p className="mt-3 text-xs text-amber-300">กรุณาพิมพ์เพิ่มอีก {3-query.trim().length} ตัวอักษร</p>}<div className="mt-4 space-y-2">{results.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.04]"><img src={song.thumbnail} alt="" className="h-14 w-24 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel}</div></div><button className={iconBtn+" text-amber-300"} onClick={()=>toggleFavorite(song)} title={favorites.some(item=>item.id===song.id)?"นำออกจากรายการโปรด":"บันทึกรายการโปรด"}><Heart size={17} fill={favorites.some(item=>item.id===song.id)?"currentColor":"none"}/></button><button className={secondary+" !px-3"} onClick={()=>addSong(song)} title="เพิ่มเข้าคิว"><Plus size={17}/><span className="hidden sm:inline">เพิ่ม</span></button><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นเพลงนี้ทันที"><PlayCircle size={17}/><span>เล่นเลย</span></button></div>)}{!searching && query.trim().length>=3 && results.length===0 && !searchError && <p className="py-6 text-center text-sm text-slate-500">ไม่พบเพลง ลองค้นหาด้วยคำอื่น</p>}</div>{!remote && <div className="mt-5 border-t border-white/10 pt-4"><div className="mb-3 flex items-center justify-between"><h3 className="flex items-center gap-2 text-sm font-bold"><Heart size={16} className="text-rose-300"/> รายการโปรด</h3><span className="text-xs text-slate-500">{favorites.length} เพลง</span></div>{favorites.length ? <div className="space-y-2">{favorites.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl bg-white/[.035] p-2"><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นทันที"><Play size={15}/></button><button className={iconBtn+" text-rose-300"} onClick={()=>toggleFavorite(song)} title="นำออกจากรายการโปรด"><Heart size={16} fill="currentColor"/></button></div>)}</div> : <p className="rounded-xl border border-dashed border-white/10 py-5 text-center text-xs text-slate-500">กดรูปหัวใจที่เพลง เพื่อบันทึกไว้ที่นี่</p>}</div>}</div>
+        <div className={card+" p-4 sm:p-5"}><div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><Search size={18} className="text-violet-300"/> ค้นหาเพลงจาก YouTube</h2><p className="mt-1 text-xs text-slate-500">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อเริ่มค้นหา</p></div><span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-300">YOUTUBE</span></div><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ค้นหาชื่อเพลง ศิลปิน หรือคำค้น..." className="w-full rounded-xl border border-white/10 bg-black/25 py-3.5 pl-11 pr-12 text-sm outline-none transition focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/10"/>{searching && <Loader2 className="absolute right-4 top-1/2 animate-spin text-violet-300" size={18}/>}</div>{searchError && <p className="mt-3 text-sm text-rose-300">{searchError}</p>}{query.trim().length > 0 && query.trim().length < 3 && <p className="mt-3 text-xs text-amber-300">กรุณาพิมพ์เพิ่มอีก {3-query.trim().length} ตัวอักษร</p>}<div className="mt-4 space-y-2">{results.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.04]"><img src={song.thumbnail} alt="" className="h-14 w-24 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel}</div></div><button className={iconBtn+" text-amber-300"} onClick={()=>toggleFavorite(song)} title={favorites.some(item=>item.id===song.id)?"นำออกจากรายการโปรด":"บันทึกรายการโปรด"}><Heart size={17} fill={favorites.some(item=>item.id===song.id)?"currentColor":"none"}/></button><button className={secondary+" !px-3"} onClick={()=>addSong(song)} disabled={addingSongIds.includes(song.id)} title="เพิ่มเข้าคิว">{addingSongIds.includes(song.id) ? <Loader2 size={17} className="animate-spin"/> : <Plus size={17}/>}<span className="hidden sm:inline">{addingSongIds.includes(song.id) ? "กำลังเพิ่ม" : "เพิ่ม"}</span></button><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นเพลงนี้ทันที"><PlayCircle size={17}/><span>เล่นเลย</span></button></div>)}{!searching && query.trim().length>=3 && results.length===0 && !searchError && <p className="py-6 text-center text-sm text-slate-500">ไม่พบเพลง ลองค้นหาด้วยคำอื่น</p>}</div>{!remote && <div className="mt-5 border-t border-white/10 pt-4"><div className="mb-3 flex items-center justify-between"><h3 className="flex items-center gap-2 text-sm font-bold"><Heart size={16} className="text-rose-300"/> รายการโปรด</h3><span className="text-xs text-slate-500">{favorites.length} เพลง</span></div>{favorites.length ? <div className="space-y-2">{favorites.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl bg-white/[.035] p-2"><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นทันที"><Play size={15}/></button><button className={iconBtn+" text-rose-300"} onClick={()=>toggleFavorite(song)} title="นำออกจากรายการโปรด"><Heart size={16} fill="currentColor"/></button></div>)}</div> : <p className="rounded-xl border border-dashed border-white/10 py-5 text-center text-xs text-slate-500">กดรูปหัวใจที่เพลง เพื่อบันทึกไว้ที่นี่</p>}</div>}</div>
       </section>
       <aside className="space-y-5">
         <div className={card+" p-4"}><div className="flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><ListMusic size={18} className="text-violet-300"/> คิวเพลง</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงรอเล่น</p></div><span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">AUTO QUEUE</span></div><div className="mt-4 space-y-2">{queue.map((song,index)=><div key={song.id} className="group flex items-center gap-3 rounded-xl bg-white/[.035] p-2.5"><span className="w-4 text-center text-xs tabular-nums text-slate-600">{index+1}</span><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold leading-5">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className="rounded-lg p-2 text-rose-300 hover:bg-rose-400/10 hover:text-rose-200 disabled:cursor-wait disabled:opacity-40" onClick={()=>removeSong(song.id)} disabled={deletingSongIds.includes(song.id)} title="นำออกจากคิว" aria-label={"ลบเพลง "+song.title}>{deletingSongIds.includes(song.id) ? <Loader2 size={15} className="animate-spin"/> : <Trash2 size={15}/>}</button></div>)}{queue.length===0 && <div className="rounded-xl border border-dashed border-white/10 py-9 text-center"><ListMusic className="mx-auto text-slate-700" size={28}/><p className="mt-2 text-sm text-slate-500">ยังไม่มีเพลงในคิว</p><p className="mt-1 text-xs text-slate-600">ค้นหาเพลงแล้วกด + เพื่อเพิ่ม</p></div>}</div></div>
