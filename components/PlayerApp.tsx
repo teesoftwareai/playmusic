@@ -147,7 +147,7 @@ export default function PlayerApp() {
       </div>
       {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
         {isIOS
-          ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือ锁อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
+          ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือล็อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
           : "เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง"}
       </div>}
       {isIOS && room.is_playing && <button
