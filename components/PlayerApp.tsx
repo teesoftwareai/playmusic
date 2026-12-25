@@ -38,6 +38,7 @@ export default function PlayerApp() {
   const [announcementPrefsLoaded, setAnnouncementPrefsLoaded] = useState(false);
   const [thaiVoiceAvailable, setThaiVoiceAvailable] = useState(false);
   const lastAnnouncedVideoRef = useRef<string | null>(null);
+  const announcedQueueIdsRef = useRef<Set<string>>(new Set());
   const endedLockRef = useRef(false);
   const queuePlaybackRef = useRef<{ id: string; videoId: string; repeated: boolean } | null>(null);
   const playerRef = useRef<any>(null);
@@ -108,6 +109,41 @@ export default function PlayerApp() {
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
   }, [room?.current_video_id, room?.current_title, room?.current_requested_by, room?.is_playing, announcementPrefsLoaded, announcementsEnabled]);
+
+  // Announce newly added queue items immediately, not only when playback starts.
+  // Existing queue rows on initial page load are intentionally not announced.
+  useEffect(() => {
+    if (!supabase || !roomId) return;
+    const channel = supabase
+      .channel("music-queue-announcements-" + roomId)
+      .on("postgres_changes", {
+        event: "INSERT",
+        schema: "public",
+        table: "music_queue",
+        filter: "room_id=eq." + roomId
+      }, payload => {
+        const song = payload.new as Song;
+        if (!song?.id || announcedQueueIdsRef.current.has(song.id)) return;
+        announcedQueueIdsRef.current.add(song.id);
+        if (!announcementPrefsLoaded || !announcementsEnabled || !("speechSynthesis" in window)) return;
+
+        const title = (song.title || "เพลงใหม่").trim();
+        const requester = (song.requested_by || "").trim();
+        const message = requester
+          ? "มีเพลงใหม่เข้าคิว " + title + " คิวของ " + requester
+          : "มีเพลงใหม่เข้าคิว " + title;
+        const utterance = new SpeechSynthesisUtterance(message);
+        utterance.lang = "th-TH";
+        utterance.rate = 0.95;
+        utterance.pitch = 1;
+        utterance.volume = 1;
+        const thaiVoice = window.speechSynthesis.getVoices().find(voice => voice.lang.toLowerCase().startsWith("th"));
+        if (thaiVoice) utterance.voice = thaiVoice;
+        window.speechSynthesis.speak(utterance);
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [roomId, announcementPrefsLoaded, announcementsEnabled]);
 
   const testAnnouncement = () => {
     if (!("speechSynthesis" in window)) {
@@ -402,7 +438,7 @@ export default function PlayerApp() {
         <button type="button" onClick={testAnnouncement} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10">ทดสอบเสียง</button>
         <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
       </div>
-      <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อเริ่มเพลงใหม่ ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงเป็นภาษาไทย" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
+      <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อมีเพลงใหม่เข้าคิว ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงทันที และจะประกาศอีกครั้งเมื่อเริ่มเล่น" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
       <p className="mt-2 text-xs text-slate-500">เพลงจากคิวจะเล่น 2 รอบอัตโนมัติ จากนั้นลบเฉพาะเพลงที่เล่นจบแล้วออกจากคิว</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
