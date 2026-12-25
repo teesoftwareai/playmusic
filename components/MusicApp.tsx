@@ -1,0 +1,157 @@
+ "use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import YouTube, { YouTubeProps } from "react-youtube";
+import { QRCodeSVG } from "qrcode.react";
+import { supabase, isCloudEnabled } from "@/lib/supabase";
+import { Search, Plus, Play, Pause, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
+
+type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; added_at?: string };
+type Room = { id: string; name: string; current_video_id: string | null; is_playing: boolean; position_seconds: number };
+type SearchSong = { id: string; title: string; channel: string; thumbnail: string };
+const card = "glass rounded-2xl";
+const btn = "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed";
+const primary = btn + " bg-violet-500 text-white hover:bg-violet-400 shadow-glow";
+const secondary = btn + " border border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10";
+const iconBtn = "rounded-xl border border-white/10 bg-white/[0.05] p-2.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40";
+function getShareUrl(path: string) { return typeof window === "undefined" ? path : window.location.origin + path; }
+
+export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?: boolean }) {
+  const router = useRouter();
+  const [room, setRoom] = useState<Room | null>(null);
+  const [queue, setQueue] = useState<Song[]>([]);
+  const [loadingRoom, setLoadingRoom] = useState(Boolean(roomId));
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchSong[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [mini, setMini] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [volume, setVolume] = useState(75);
+  const [playerReady, setPlayerReady] = useState(false);
+  const playerRef = useRef<any>(null);
+  const current = useMemo(() => room?.current_video_id || null, [room?.current_video_id]);
+  const activeSong = useMemo(() => current ? [...queue].find(s => s.video_id === current) : null, [current, queue]);
+  const remoteUrl = roomId ? getShareUrl("/remote/" + roomId) : "";
+  const masterUrl = roomId ? getShareUrl("/room/" + roomId) : "";
+
+  const loadRoom = useCallback(async () => {
+    if (!supabase || !roomId) { setLoadingRoom(false); return; }
+    const [r, q] = await Promise.all([
+      supabase.from("music_rooms").select("*").eq("id", roomId).maybeSingle(),
+      supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
+    ]);
+    if (r.data) setRoom(r.data as Room);
+    if (q.data) setQueue(q.data as Song[]);
+    setLoadingRoom(false);
+  }, [roomId]);
+
+  useEffect(() => { loadRoom(); }, [loadRoom]);
+  useEffect(() => {
+    if (!supabase || !roomId) return;
+    const channel = supabase.channel("music-room-" + roomId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
+        if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
+        supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
+          .then(({ data }) => { if (data) setQueue(data as Song[]); });
+      }).subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [roomId]);
+
+  useEffect(() => {
+    if (query.trim().length < 3) { setResults([]); setSearchError(""); return; }
+    const timer = setTimeout(async () => {
+      setSearching(true); setSearchError("");
+      try {
+        const response = await fetch("/api/search?q=" + encodeURIComponent(query.trim()));
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "ค้นหาไม่สำเร็จ");
+        setResults(data.items || []);
+      } catch (e) { setSearchError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด"); setResults([]); }
+      finally { setSearching(false); }
+    }, 420);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const createRoom = async () => {
+    if (!supabase) { alert("กรุณาตั้งค่า Supabase ใน Environment Variables ก่อนสร้างห้องใช้งานหลายเครื่อง"); return; }
+    setCreating(true);
+    const { data, error } = await supabase.from("music_rooms").insert({ name: "PLAYMUSIC Lounge" }).select().single();
+    setCreating(false);
+    if (error || !data) { alert(error?.message || "สร้างห้องไม่สำเร็จ"); return; }
+    router.push("/room/" + data.id);
+  };
+  const addSong = async (song: SearchSong) => {
+    if (!supabase || !roomId) return;
+    const item = { room_id: roomId, video_id: song.id, title: song.title, channel: song.channel, thumbnail: song.thumbnail };
+    if (!room?.current_video_id) {
+      const { error } = await supabase.from("music_rooms").update({ current_video_id: song.id, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
+      if (error) alert(error.message);
+    } else {
+      const { error } = await supabase.from("music_queue").insert(item);
+      if (error) alert(error.message);
+    }
+    setQuery(""); setResults([]);
+  };
+  const setPlayback = async (playing: boolean) => {
+    if (!supabase || !roomId) return;
+    await supabase.from("music_rooms").update({ is_playing: playing, updated_at: new Date().toISOString() }).eq("id", roomId);
+    if (playing) playerRef.current?.playVideo?.(); else playerRef.current?.pauseVideo?.();
+  };
+  const nextSong = async () => {
+    if (!supabase || !roomId) return;
+    const next = queue[0];
+    if (next) {
+      await supabase.from("music_queue").delete().eq("id", next.id);
+      await supabase.from("music_rooms").update({ current_video_id: next.video_id, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
+    } else {
+      await supabase.from("music_rooms").update({ current_video_id: null, is_playing: false, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
+    }
+  };
+  const removeSong = async (id: string) => { if (supabase) await supabase.from("music_queue").delete().eq("id", id); };
+  const onReady: YouTubeProps["onReady"] = (event) => {
+    playerRef.current = event.target; setPlayerReady(true); event.target.setVolume(volume);
+    if (room?.is_playing) event.target.playVideo();
+  };
+  const onEnd: YouTubeProps["onEnd"] = () => { nextSong(); };
+  const onPlay: YouTubeProps["onPlay"] = () => { if (supabase && roomId) supabase.from("music_rooms").update({ is_playing: true }).eq("id", roomId); };
+  const onPause: YouTubeProps["onPause"] = () => { if (supabase && roomId && room?.is_playing) supabase.from("music_rooms").update({ is_playing: false }).eq("id", roomId); };
+  const opts: YouTubeProps["opts"] = { width: "100%", height: "100%", playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 } };
+  const copyLink = async (url: string) => { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); };
+
+  if (loadingRoom) return <div className="min-h-screen grid place-items-center text-slate-400"><Loader2 className="animate-spin mr-2 inline"/> กำลังเชื่อมต่อห้องเพลง...</div>;
+  if (roomId && !room && !loadingRoom) return <main className="min-h-screen grid place-items-center p-6"><div className={card + " max-w-md p-8 text-center"}><Radio className="mx-auto mb-4 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลงนี้</h1><p className="mt-2 text-sm text-slate-400">ตรวจสอบ QR Code หรือลิงก์อีกครั้ง</p><button className={primary + " mt-5"} onClick={() => router.push("/")}>กลับหน้าหลัก</button></div></main>;
+
+  if (!roomId) return <main className="soft-grid relative min-h-screen overflow-hidden">
+    <div className="pointer-events-none absolute -top-40 left-1/3 h-96 w-96 rounded-full bg-violet-600/20 blur-[120px]"/>
+    <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-500 shadow-glow"><Music2/></div><div><div className="text-xl font-black tracking-widest">PLAY<span className="text-violet-300">MUSIC</span></div><div className="text-[10px] tracking-[.3em] text-slate-500">YOUR MUSIC. EVERY SCREEN.</div></div></div><span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300">● MULTI-DEVICE READY</span></header>
+    <section className="mx-auto grid max-w-7xl items-center gap-12 px-6 pb-20 pt-10 lg:grid-cols-[1.1fr_.9fr] lg:pt-20">
+      <div><div className="mb-5 inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-400/10 px-3 py-1.5 text-xs text-violet-200"><Sparkles size={14}/> SHARED MUSIC EXPERIENCE</div><h1 className="max-w-2xl text-5xl font-black leading-[1.08] tracking-tight sm:text-6xl">เพลงที่ใช่<br/><span className="bg-gradient-to-r from-violet-300 via-fuchsia-300 to-cyan-300 bg-clip-text text-transparent">เล่นได้ทุกหน้าจอ</span></h1><p className="mt-6 max-w-xl text-lg leading-8 text-slate-400">ค้นหาเพลงจาก YouTube สร้างคิวเพลงร่วมกัน แล้วใช้มือถือสแกน QR เพื่อเป็นรีโมตควบคุมเครื่องเล่นหลักได้ทันที</p><div className="mt-9 flex flex-wrap gap-3"><button className={primary + " px-6 py-3.5"} onClick={createRoom} disabled={creating}>{creating ? <Loader2 className="animate-spin" size={18}/> : <Radio size={18}/>} สร้างห้องเพลง</button><button className={secondary + " px-6 py-3.5"} onClick={() => document.getElementById("how")?.scrollIntoView({ behavior: "smooth" })}>วิธีใช้งาน <ExternalLink size={16}/></button></div><div className="mt-8 flex flex-wrap gap-5 text-xs text-slate-500"><span className="flex items-center gap-2"><Smartphone size={15}/> ควบคุมผ่านมือถือ</span><span className="flex items-center gap-2"><ListMusic size={15}/> คิวเพลงร่วมกัน</span><span className="flex items-center gap-2"><QrCode size={15}/> QR Remote</span></div></div>
+      <div className={card + " relative p-4 shadow-glow sm:p-6"}><div className="absolute -right-4 -top-4 rounded-2xl border border-violet-300/20 bg-violet-500/20 p-3 text-violet-200"><Headphones size={24}/></div><div className="overflow-hidden rounded-xl bg-gradient-to-br from-violet-950 via-slate-900 to-cyan-950 p-8 text-center"><div className="mx-auto grid aspect-square max-w-[230px] place-items-center rounded-full border border-white/10 bg-black/20 shadow-[0_0_80px_rgba(139,92,246,.2)]"><div className="grid h-36 w-36 place-items-center rounded-full border border-violet-300/30 bg-gradient-to-br from-violet-500 to-fuchsia-600 shadow-2xl"><Music2 size={58}/></div></div><div className="mt-7 text-xl font-bold">One room. Every device.</div><div className="mt-2 text-sm text-slate-400">SYNC • PLAY • ENJOY</div><div className="mt-7 flex justify-center gap-2">{[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14].map((n)=><span key={n} className="w-1 rounded-full bg-violet-300/80" style={{height: 12 + Math.abs(Math.sin(n*2))*34}}/>)}</div></div><div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-xl bg-white/[.04] p-3"><div className="font-bold text-violet-200">SEARCH</div><div className="mt-1 text-slate-500">YouTube</div></div><div className="rounded-xl bg-white/[.04] p-3"><div className="font-bold text-violet-200">QUEUE</div><div className="mt-1 text-slate-500">Auto play</div></div><div className="rounded-xl bg-white/[.04] p-3"><div className="font-bold text-violet-200">REMOTE</div><div className="mt-1 text-slate-500">QR code</div></div></div></div>
+    </section>
+    <section id="how" className="mx-auto max-w-7xl px-6 pb-20"><h2 className="text-center text-2xl font-bold">เริ่มต้นใช้งานใน 3 ขั้นตอน</h2><div className="mt-7 grid gap-4 md:grid-cols-3">{[{n:"01",t:"สร้างห้องเพลง",d:"เปิดห้องบนคอมพิวเตอร์ที่ต้องการใช้เป็นเครื่องเล่นหลัก"},{n:"02",t:"สแกน QR Code",d:"ใช้กล้องมือถือสแกนเพื่อเชื่อมต่อรีโมตเข้าห้องเดียวกัน"},{n:"03",t:"ค้นหาและเพิ่มเพลง",d:"ทุกคนเพิ่มเพลงเข้าคิวได้ เพลงจะเล่นตามลำดับอัตโนมัติ"}].map(x=><div key={x.n} className={card+" p-5"}><div className="text-sm font-black text-violet-300">{x.n}</div><h3 className="mt-3 font-bold">{x.t}</h3><p className="mt-2 text-sm leading-6 text-slate-400">{x.d}</p></div>)}</div><p className="mt-6 text-center text-xs text-slate-600">ต้องตั้งค่า YouTube API และ Supabase ก่อนใช้งานจริง · ดูวิธีตั้งค่าใน README</p></section>
+  </main>;
+
+  return <main className="soft-grid min-h-screen pb-28">
+    <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#080b14]/85 backdrop-blur-xl"><div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><button className={iconBtn} onClick={() => router.push("/")} aria-label="กลับหน้าหลัก"><ArrowLeft size={17}/></button><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2 size={19}/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span></div><div className="truncate text-[10px] text-slate-500">{remote ? "REMOTE CONTROL" : "MUSIC LOUNGE · LIVE ROOM"}</div></div></div><div className="flex items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-300 sm:inline">● ROOM CONNECTED</span>{!remote && <button className={secondary} onClick={() => setShowQr(!showQr)}><QrCode size={16}/> <span className="hidden sm:inline">QR Remote</span></button>}<button className={iconBtn} onClick={() => copyLink(remote ? masterUrl : remoteUrl)} title="คัดลอกลิงก์"><Copy size={16}/></button></div></div></header>
+    <div className="mx-auto grid max-w-[1500px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">
+      <section className="min-w-0 space-y-5">
+        {showQr && !remote && <div className={card+" flex flex-col items-center gap-4 p-5 sm:flex-row"}><div className="rounded-xl bg-white p-3"><QRCodeSVG value={remoteUrl} size={132} level="H"/></div><div className="text-center sm:text-left"><h2 className="text-lg font-bold">สแกนเพื่อใช้มือถือเป็นรีโมต</h2><p className="mt-1 text-sm text-slate-400">เปิดกล้องมือถือแล้วสแกน QR Code เพื่อเพิ่มเพลงและควบคุมคิว</p><button className={secondary+" mt-3"} onClick={() => copyLink(remoteUrl)}><Copy size={15}/>{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์รีโมต"}</button></div></div>}
+        {!remote && <div className={card+" p-3 sm:p-4"}><div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2 text-sm font-semibold"><Monitor size={16} className="text-violet-300"/> MAIN DISPLAY</div><button className={iconBtn} onClick={() => setMini(!mini)} title={mini ? "ขยายเครื่องเล่น" : "ย่อเครื่องเล่น"}>{mini ? <Maximize2 size={16}/> : <Minimize2 size={16}/>}</button></div><div className={(mini ? "h-24 sm:h-32" : "aspect-video")+" player-frame overflow-hidden rounded-xl bg-black"}>{current ? <YouTube videoId={current} opts={opts} onReady={onReady} onEnd={onEnd} onPlay={onPlay} onPause={onPause} className="h-full w-full"/> : <div className="grid h-full place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-white/5 text-violet-200"><Music2 size={30}/></div><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-xs text-slate-500">ค้นหาเพลงแล้วเพิ่มเข้าคิวเพื่อเริ่มเล่น</p></div></div>}</div><div className="mt-3 flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold">{activeSong?.title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 text-xs text-slate-500">{activeSong?.channel || "PLAYMUSIC PLAYER"}</div></div><div className="flex items-center gap-2"><Volume2 size={16} className="text-slate-400"/><input aria-label="ระดับเสียง" className="range w-20" type="range" min="0" max="100" value={volume} onChange={e=>{setVolume(Number(e.target.value));playerRef.current?.setVolume(Number(e.target.value));}}/><button className={iconBtn} onClick={()=>{const el=document.querySelector(".player-frame") as HTMLElement|null;el?.requestFullscreen?.();}} title="เต็มจอ"><Maximize2 size={16}/></button></div></div><div className="mt-3 flex gap-2"><button className={secondary+" flex-1"} disabled={!current} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={16}/> : <Play size={16}/>} {room?.is_playing ? "Pause" : "Play"}</button><button className={secondary+" flex-1"} disabled={!current} onClick={nextSong}><SkipForward size={16}/> เพลงถัดไป</button></div></div>}
+        {remote && <div className={card+" p-5"}><div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-violet-300"><Smartphone size={16}/> REMOTE CONTROL</div><h1 className="mt-3 text-2xl font-black">ควบคุมเพลงจากมือถือ</h1><p className="mt-1 text-sm text-slate-400">เพิ่มเพลงและจัดการคิวบนเครื่องเล่นหลักแบบเรียลไทม์</p><div className="mt-5 flex items-center gap-3 rounded-xl bg-white/[.04] p-3"><div className="h-14 w-14 overflow-hidden rounded-lg bg-slate-800">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="text-[10px] text-violet-300">NOW PLAYING</div><div className="mt-1 truncate text-sm font-bold">{activeSong?.title || "ยังไม่มีเพลง"}</div><div className="truncate text-xs text-slate-500">{activeSong?.channel || "—"}</div></div></div><div className="mt-4 grid grid-cols-2 gap-2"><button className={primary} disabled={!current} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={17}/> : <Play size={17}/>} {room?.is_playing ? "หยุดชั่วคราว" : "เล่นเพลง"}</button><button className={secondary} disabled={!current} onClick={nextSong}><SkipForward size={17}/> เพลงถัดไป</button></div></div>}
+        <div className={card+" p-4 sm:p-5"}><div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><Search size={18} className="text-violet-300"/> ค้นหาเพลงจาก YouTube</h2><p className="mt-1 text-xs text-slate-500">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อเริ่มค้นหา</p></div><span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-300">YOUTUBE</span></div><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ค้นหาชื่อเพลง ศิลปิน หรือคำค้น..." className="w-full rounded-xl border border-white/10 bg-black/25 py-3.5 pl-11 pr-12 text-sm outline-none transition focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/10"/>{searching && <Loader2 className="absolute right-4 top-1/2 animate-spin text-violet-300" size={18}/>}</div>{searchError && <p className="mt-3 text-sm text-rose-300">{searchError}</p>}{query.trim().length > 0 && query.trim().length < 3 && <p className="mt-3 text-xs text-amber-300">กรุณาพิมพ์เพิ่มอีก {3-query.trim().length} ตัวอักษร</p>}<div className="mt-4 space-y-2">{results.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.04]"><img src={song.thumbnail} alt="" className="h-14 w-24 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel}</div></div><button className={iconBtn+" text-violet-200"} onClick={()=>addSong(song)} title="เพิ่มเข้าคิว"><Plus size={18}/></button></div>)}{!searching && query.trim().length>=3 && results.length===0 && !searchError && <p className="py-6 text-center text-sm text-slate-500">ไม่พบเพลง ลองค้นหาด้วยคำอื่น</p>}</div></div>
+      </section>
+      <aside className="space-y-5">
+        <div className={card+" p-4"}><div className="flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><ListMusic size={18} className="text-violet-300"/> คิวเพลง</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงรอเล่น</p></div><span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">AUTO QUEUE</span></div><div className="mt-4 space-y-2">{queue.map((song,index)=><div key={song.id} className="group flex items-center gap-3 rounded-xl bg-white/[.035] p-2.5"><span className="w-4 text-center text-xs tabular-nums text-slate-600">{index+1}</span><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold leading-5">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className="rounded-lg p-2 text-slate-600 opacity-100 hover:bg-rose-400/10 hover:text-rose-300 sm:opacity-0 sm:group-hover:opacity-100" onClick={()=>removeSong(song.id)} title="นำออกจากคิว"><Trash2 size={15}/></button></div>)}{queue.length===0 && <div className="rounded-xl border border-dashed border-white/10 py-9 text-center"><ListMusic className="mx-auto text-slate-700" size={28}/><p className="mt-2 text-sm text-slate-500">ยังไม่มีเพลงในคิว</p><p className="mt-1 text-xs text-slate-600">ค้นหาเพลงแล้วกด + เพื่อเพิ่ม</p></div>}</div></div>
+        {!remote && <div className={card+" p-4"}><div className="flex items-center gap-2 font-bold"><QrCode size={18} className="text-violet-300"/> เชื่อมต่ออุปกรณ์</div><div className="mt-3 flex items-center gap-3"><div className="rounded-lg bg-white p-2"><QRCodeSVG value={remoteUrl} size={86}/></div><div className="min-w-0"><p className="text-sm font-semibold">สแกน QR เพื่อรีโมต</p><p className="mt-1 text-xs leading-5 text-slate-500">มือถือทุกเครื่องสามารถเข้าร่วมห้องและเพิ่มเพลงได้</p><button className="mt-2 text-xs font-semibold text-violet-300 hover:text-violet-200" onClick={()=>copyLink(remoteUrl)}>{copied ? "คัดลอกแล้ว ✓" : "คัดลอกลิงก์รีโมต"}</button></div></div></div>}
+        <div className="rounded-2xl border border-violet-400/10 bg-gradient-to-br from-violet-500/10 to-cyan-500/5 p-4"><div className="flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-violet-300"/> PLAYMUSIC TIP</div><p className="mt-2 text-xs leading-6 text-slate-400">เปิดหน้าเครื่องเล่นหลักค้างไว้ แล้วใช้มือถือสแกน QR เพื่อเพิ่มเพลงได้โดยไม่ต้องเดินไปหน้าเครื่องเล่น</p></div>
+      </aside>
+    </div>
+    {mini && !remote && current && <div className="fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-violet-300/20 bg-[#101322]/95 p-3 shadow-2xl backdrop-blur-xl"><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-[10px] font-bold tracking-widest text-violet-300"><Radio size={13}/> MINI PLAYER</span><button className="text-slate-400 hover:text-white" onClick={()=>setMini(false)}><Maximize2 size={16}/></button></div><div className="mt-2 flex items-center gap-3"><div className="h-12 w-16 overflow-hidden rounded-lg bg-black">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-semibold">{activeSong?.title}</div><div className="truncate text-[10px] text-slate-500">{activeSong?.channel}</div></div><button className={iconBtn} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={15}/> : <Play size={15}/>}</button><button className={iconBtn} onClick={nextSong}><SkipForward size={15}/></button></div></div>}
+    <footer className="mx-auto max-w-[1500px] px-6 pb-6 text-center text-[10px] text-slate-700">PLAYMUSIC · Shared listening room · YouTube content is played through the official embedded player</footer>
+  </main>;
+}
