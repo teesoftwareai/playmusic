@@ -40,7 +40,7 @@ export default function PlayerApp() {
   const lastAnnouncedVideoRef = useRef<string | null>(null);
   const announcedQueueIdsRef = useRef<Set<string>>(new Set());
   const endedLockRef = useRef(false);
-  const queuePlaybackRef = useRef<{ id: string; videoId: string; repeated: boolean } | null>(null);
+  const queuePlaybackRef = useRef<{ id: string; videoId: string } | null>(null);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
 
@@ -234,7 +234,7 @@ export default function PlayerApp() {
       if (queueError) throw queueError;
 
       if (nextSong) {
-        // Keep this queue row until its song has completed both plays.
+        // Keep this queue row only while its song is playing once.
         const { error: roomError } = await supabase.from("music_rooms").update({
           current_video_id: nextSong.video_id,
           current_title: nextSong.title,
@@ -258,7 +258,7 @@ export default function PlayerApp() {
           position_seconds: 0
         } : prev);
 
-        queuePlaybackRef.current = { id: nextSong.id, videoId: nextSong.video_id, repeated: false };
+        queuePlaybackRef.current = { id: nextSong.id, videoId: nextSong.video_id };
       } else {
         const { error: roomError } = await supabase.from("music_rooms").update({
           current_video_id: null,
@@ -306,7 +306,7 @@ export default function PlayerApp() {
     if (!room?.current_video_id || queuePlaybackRef.current) return;
     const currentQueuedSong = queue[0];
     if (currentQueuedSong?.video_id === room.current_video_id) {
-      queuePlaybackRef.current = { id: currentQueuedSong.id, videoId: currentQueuedSong.video_id, repeated: false };
+      queuePlaybackRef.current = { id: currentQueuedSong.id, videoId: currentQueuedSong.video_id };
     }
   }, [room?.current_video_id, queue]);
 
@@ -338,13 +338,8 @@ export default function PlayerApp() {
     endedLockRef.current = true;
     const queuedTrack = queuePlaybackRef.current;
     if (queuedTrack && room?.current_video_id === queuedTrack.videoId) {
-      if (!queuedTrack.repeated) {
-        queuedTrack.repeated = true;
-        playerRef.current?.seekTo?.(0, true);
-        playerRef.current?.playVideo?.();
-        window.setTimeout(() => { endedLockRef.current = false; }, 1500);
-        return;
-      }
+      // A queued song is played once only. Delete its row as soon as playback ends,
+      // then continue with the next queued song (if continuous playback is enabled).
       void (async () => {
         try {
           const { error } = await supabase!
@@ -355,13 +350,30 @@ export default function PlayerApp() {
           if (continuous) {
             await advance();
           } else {
-            await supabase!.from("music_rooms").update({
-              is_playing: false, updated_at: new Date().toISOString()
+            const { error: roomError } = await supabase!.from("music_rooms").update({
+              current_video_id: null,
+              current_title: null,
+              current_channel: null,
+              current_thumbnail: null,
+              current_requested_by: null,
+              is_playing: false,
+              position_seconds: 0,
+              updated_at: new Date().toISOString()
             }).eq("id", roomId);
-            setRoom(previous => previous ? { ...previous, is_playing: false } : previous);
+            if (roomError) throw roomError;
+            setRoom(previous => previous ? {
+              ...previous,
+              current_video_id: null,
+              current_title: null,
+              current_channel: null,
+              current_thumbnail: null,
+              current_requested_by: null,
+              is_playing: false,
+              position_seconds: 0
+            } : previous);
           }
         } catch (error) {
-          console.error("PLAYMUSIC: จบเพลงในคิวไม่สำเร็จ", error);
+          console.error("PLAYMUSIC: ล้างเพลงที่เล่นจบจากคิวไม่สำเร็จ", error);
           endedLockRef.current = false;
         }
       })();
@@ -439,10 +451,10 @@ export default function PlayerApp() {
         <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
       </div>
       <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อมีเพลงใหม่เข้าคิว ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงทันที และจะประกาศอีกครั้งเมื่อเริ่มเล่น" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
-      <p className="mt-2 text-xs text-slate-500">เพลงจากคิวจะเล่น 2 รอบอัตโนมัติ จากนั้นลบเฉพาะเพลงที่เล่นจบแล้วออกจากคิว</p>
+      <p className="mt-2 text-xs text-slate-500">เพลงจากคิวเล่นเพียง 1 รอบ เมื่อจบแล้วจะลบเพลงนั้นออกจากคิวทันที และเล่นเพลงถัดไป</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · เพลงที่กำลังเล่นจะยังอยู่จนจบครบ 2 รอบ</p></div>
+          <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · เพลงที่กำลังเล่นจะถูกนำออกเมื่อเล่นจบ</p></div>
           <span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">UP NEXT</span>
         </div>
         {queue.length ? <ol className="space-y-2">{queue.map((song,index)=><li key={song.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-black/20 p-2.5">
