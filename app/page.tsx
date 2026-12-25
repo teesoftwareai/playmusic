@@ -1,2 +1,5 @@
-import { MusicApp } from "@/components/MusicApp";
-export default function Home() { return <MusicApp />; }
+import { MusicApp } from "../components/MusicApp";
+
+export default function Home() {
+  return <MusicApp />;
+}
