@@ -33,6 +33,7 @@ export default function PlayerApp() {
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
+  const activeVideoRef = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!supabase || !roomId) { setLoading(false); return; }
@@ -99,7 +100,12 @@ export default function PlayerApp() {
   // onEnd remains as a fallback for videos whose duration cannot be read.
   useEffect(() => {
     advanceLockRef.current = false;
-  }, [room?.current_video_id]);
+    const nextVideoId = room?.current_video_id;
+    if (!ready || !nextVideoId || !playerRef.current || activeVideoRef.current === nextVideoId) return;
+    // Reuse the existing YouTube iframe so the next track does not wait for a new iframe mount.
+    activeVideoRef.current = nextVideoId;
+    playerRef.current.loadVideoById?.({ videoId: nextVideoId, startSeconds: 0 });
+  }, [room?.current_video_id, ready]);
 
   useEffect(() => {
     if (!ready || !room?.is_playing || !room.current_video_id || !playerRef.current) return;
@@ -117,6 +123,7 @@ export default function PlayerApp() {
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
+    activeVideoRef.current = room?.current_video_id || null;
     // Explicitly grant the embedded YouTube iframe permission to enter
     // browser Picture-in-Picture and fullscreen where the platform supports it.
     const iframe = event.target.getIframe?.() as HTMLIFrameElement | undefined;
@@ -188,7 +195,7 @@ export default function PlayerApp() {
     </header>
     <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
-        {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
+        {room.current_video_id ? <YouTube videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
