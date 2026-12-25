@@ -92,6 +92,15 @@ export default function PlayerApp() {
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
+    // Explicitly grant the embedded YouTube iframe permission to enter
+    // browser Picture-in-Picture and fullscreen where the platform supports it.
+    const iframe = event.target.getIframe?.() as HTMLIFrameElement | undefined;
+    if (iframe) {
+      iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen; web-share");
+      iframe.setAttribute("allowfullscreen", "true");
+      iframe.setAttribute("webkitallowfullscreen", "true");
+      iframe.setAttribute("mozallowfullscreen", "true");
+    }
     setReady(true);
     event.target.setVolume(volume);
     if (room?.is_playing) {
@@ -126,7 +135,7 @@ export default function PlayerApp() {
 
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
-    playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, rel: 0, modestbranding: 1, playsinline: 1 }
+    playerVars: { autoplay: room?.is_playing ? 1 : 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
   };
 
   if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
@@ -149,6 +158,15 @@ export default function PlayerApp() {
         {isIOS
           ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือล็อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
           : "เบราว์เซอร์อาจบล็อกการเล่นอัตโนมัติ กรุณากดปุ่ม Play บนวิดีโอหนึ่งครั้งเพื่ออนุญาตเสียง"}
+      </div>}
+      {isIOS && <div className="mt-4 rounded-xl border border-sky-400/20 bg-sky-400/10 p-4 text-sm text-sky-100">
+        <div className="font-semibold">โหมดหน้าต่างลอย (Picture in Picture)</div>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sky-100/85">
+          <li>แตะวิดีโอ YouTube แล้วกดขยายเต็มจอ</li>
+          <li>มองหาปุ่ม Picture in Picture ในตัวเล่น หรือปัดกลับหน้าจอโฮมขณะเล่น หาก iOS แสดงตัวเลือกนี้</li>
+          <li>เมื่อเห็นวิดีโอเป็นหน้าต่างเล็กแล้ว จึงสลับไปใช้แอปอื่นได้</li>
+        </ol>
+        <p className="mt-2 text-xs text-sky-100/70">ปุ่ม PiP เป็นของ iOS/YouTube และอาจไม่แสดงในบางวิดีโอ บัญชี หรือเวอร์ชัน Safari; หน้าเว็บไม่สามารถบังคับเปิดหน้าต่างลอยจาก iframe ของ YouTube ได้</p>
       </div>}
       {isIOS && room.is_playing && <button
         type="button"
