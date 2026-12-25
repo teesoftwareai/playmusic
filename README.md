@@ -29,3 +29,7 @@ Playback is driven by the YouTube embedded player. Autoplay with sound may be bl
 
 ## Deploy
 Deploy as a Node.js web service or Next.js hosting provider. Set the three environment variables in the hosting dashboard. Build command: `npm run build`; start command: `npm start`.
+
+## ผู้พัฒนา
+
+**พัฒนาโดย: ครบเครื่องเรื่องไอที**
