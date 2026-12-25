@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
-import { Search, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, HeartHandshake, X } from "lucide-react";
+import { Search, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
 
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
 type Room = { id: string; name: string; genre?: string; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
@@ -14,23 +14,6 @@ const primary = btn + " bg-violet-500 text-white hover:bg-violet-400 shadow-glow
 const secondary = btn + " border border-white/10 bg-white/[0.05] text-slate-200 hover:bg-white/10";
 const iconBtn = "rounded-xl border border-white/10 bg-white/[0.05] p-2.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40";
 function getShareUrl(path: string) { return typeof window === "undefined" ? path : window.location.origin + path; }
-function tlv(tag: string, value: string) { return tag + String(value.length).padStart(2, "0") + value; }
-function crc16ccitt(value: string) {
-  let crc = 0xffff;
-  for (let i = 0; i < value.length; i++) {
-    crc ^= value.charCodeAt(i) << 8;
-    for (let bit = 0; bit < 8; bit++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-  }
-  return crc.toString(16).toUpperCase().padStart(4, "0");
-}
-function makePromptPayPayload(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-  const normalized = digits.startsWith("0") ? "0066" + digits.slice(1) : digits;
-  const merchantInfo = tlv("00", "A000000677010111") + tlv("01", normalized);
-  const payload = tlv("00", "01") + tlv("01", "11") + tlv("29", merchantInfo) + tlv("53", "764") + tlv("58", "TH") + "6304";
-  return payload + crc16ccitt(payload);
-}
-
 export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?: boolean }) {
   const router = useRouter();
   const [room, setRoom] = useState<Room | null>(null);
