@@ -23,6 +23,8 @@ export default function Error({
         </p>
         <pre className="mt-5 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-4 text-xs leading-5 text-rose-200">
           {error.message || "ไม่พบรายละเอียดข้อผิดพลาด"}
+          {"\n\n"}
+          {error.stack || "ไม่พบ Stack Trace"}
         </pre>
         {error.digest && <p className="mt-2 text-xs text-slate-500">รหัสข้อผิดพลาด: {error.digest}</p>}
         <button
