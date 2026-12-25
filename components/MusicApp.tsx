@@ -116,14 +116,40 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const addSong = async (song: SearchSong) => {
     if (!supabase || !roomId) return;
     const item = { room_id: roomId, video_id: song.id, title: song.title, channel: song.channel, thumbnail: song.thumbnail };
+
+    // When the room is idle, start the first selected song immediately and
+    // update local state as well as Supabase. Without the local update, a
+    // fast second click can still see the stale empty room and overwrite it.
     if (!room?.current_video_id) {
-      const { error } = await supabase.from("music_rooms").update({ current_video_id: song.id, current_title: song.title, current_channel: song.channel, current_thumbnail: song.thumbnail, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
-      if (error) { alert(error.message); return; }
+      const nextRoomState = {
+        current_video_id: song.id,
+        current_title: song.title,
+        current_channel: song.channel,
+        current_thumbnail: song.thumbnail,
+        is_playing: true,
+        position_seconds: 0,
+        updated_at: new Date().toISOString()
+      };
+      const { data, error } = await supabase
+        .from("music_rooms")
+        .update(nextRoomState)
+        .eq("id", roomId)
+        .select("*")
+        .maybeSingle();
+      if (error) { alert("เพิ่มเพลงแรกไม่สำเร็จ: " + error.message); return; }
+      setRoom(previous => previous ? { ...previous, ...(data || nextRoomState) } : previous);
     } else {
-      const { error } = await supabase.from("music_queue").insert(item);
-      if (error) { alert(error.message); return; }
+      const { data, error } = await supabase
+        .from("music_queue")
+        .insert(item)
+        .select("*")
+        .single();
+      if (error) { alert("เพิ่มเพลงเข้าคิวไม่สำเร็จ: " + error.message); return; }
+      if (data) setQueue(previous => previous.some(existing => existing.id === data.id) ? previous : [...previous, data as Song]);
     }
-    setQuery(""); setResults([]);
+
+    setQuery("");
+    setResults([]);
   };
   const playSongNow = async (song: SearchSong) => {
     if (!supabase || !roomId) return;
