@@ -51,15 +51,17 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   useEffect(() => { loadRoom(); }, [loadRoom]);
   useEffect(() => {
     if (!supabase || !roomId) return;
-    const channel = supabase.channel("music-room-" + roomId)
+    // Capture the narrowed client so TypeScript can safely use it in callbacks.
+    const client = supabase;
+    const channel = client.channel("music-room-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
         if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
-        supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
+        client.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
           .then(({ data }) => { if (data) setQueue(data as Song[]); });
       }).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { void client.removeChannel(channel); };
   }, [roomId]);
 
   useEffect(() => {
