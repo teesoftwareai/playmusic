@@ -25,7 +25,9 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [results, setResults] = useState<SearchSong[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [creating, setCreating] = useState(false);\n  const [newRoomName, setNewRoomName] = useState("ห้องเพลงของฉัน");\n  const [newRoomGenre, setNewRoomGenre] = useState("ลูกทุ่ง");
+  const [creating, setCreating] = useState(false);
+  const [newRoomName, setNewRoomName] = useState("ห้องเพลงของฉัน");
+  const [newRoomGenre, setNewRoomGenre] = useState("ลูกทุ่ง");
   const [mini, setMini] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -82,7 +84,8 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const createRoom = async () => {
     if (!supabase) { alert("กรุณาตั้งค่า Supabase ใน Environment Variables ก่อนสร้างห้องใช้งานหลายเครื่อง"); return; }
     setCreating(true);
-    const roomName = newRoomName.trim() || "ห้องเพลงของฉัน";\n    const { data, error } = await supabase.from("music_rooms").insert({ name: roomName, genre: newRoomGenre }).select().single();
+    const roomName = newRoomName.trim() || "ห้องเพลงของฉัน";
+    const { data, error } = await supabase.from("music_rooms").insert({ name: roomName, genre: newRoomGenre }).select().single();
     setCreating(false);
     if (error || !data) { alert(error?.message || "สร้างห้องไม่สำเร็จ"); return; }
     router.push("/room/" + data.id);
