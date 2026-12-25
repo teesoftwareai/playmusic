@@ -79,20 +79,74 @@ export default function PlayerApp() {
 
   const advance = useCallback(async () => {
     if (!supabase || !roomId || !room?.current_video_id || advanceLockRef.current) return;
-    // Prevent the 2-second pre-end check and YouTube onEnd from advancing twice.
+
+    // Lock immediately: YouTube onEnd and the 2-second timer can fire together.
     advanceLockRef.current = true;
-    const { data } = await supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true }).limit(1).maybeSingle();
-    if (data) {
-      await supabase.from("music_queue").delete().eq("id", data.id);
-      await supabase.from("music_rooms").update({
-        current_video_id: data.video_id, current_title: data.title, current_channel: data.channel,
-        current_thumbnail: data.thumbnail, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString()
-      }).eq("id", roomId);
-    } else {
-      await supabase.from("music_rooms").update({
-        current_video_id: null, current_title: null, current_channel: null,
-        current_thumbnail: null, is_playing: false, position_seconds: 0, updated_at: new Date().toISOString()
-      }).eq("id", roomId);
+    try {
+      const { data: nextSong, error: queueError } = await supabase
+        .from("music_queue")
+        .select("*")
+        .eq("room_id", roomId)
+        .order("added_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (queueError) throw queueError;
+
+      if (nextSong) {
+        // Update the room first so the player can start the next video;
+        // remove the queue item only after the room update succeeds.
+        const { error: roomError } = await supabase.from("music_rooms").update({
+          current_video_id: nextSong.video_id,
+          current_title: nextSong.title,
+          current_channel: nextSong.channel,
+          current_thumbnail: nextSong.thumbnail,
+          is_playing: true,
+          position_seconds: 0,
+          updated_at: new Date().toISOString()
+        }).eq("id", roomId);
+        if (roomError) throw roomError;
+
+        setRoom(prev => prev ? {
+          ...prev,
+          current_video_id: nextSong.video_id,
+          current_title: nextSong.title,
+          current_channel: nextSong.channel,
+          current_thumbnail: nextSong.thumbnail,
+          is_playing: true,
+          position_seconds: 0
+        } : prev);
+
+        const { error: deleteError } = await supabase
+          .from("music_queue")
+          .delete()
+          .eq("id", nextSong.id)
+          .eq("room_id", roomId);
+        if (deleteError) console.error("PLAYMUSIC: ลบเพลงที่เล่นแล้วออกจากคิวไม่สำเร็จ", deleteError);
+      } else {
+        const { error: roomError } = await supabase.from("music_rooms").update({
+          current_video_id: null,
+          current_title: null,
+          current_channel: null,
+          current_thumbnail: null,
+          is_playing: false,
+          position_seconds: 0,
+          updated_at: new Date().toISOString()
+        }).eq("id", roomId);
+        if (roomError) throw roomError;
+        setRoom(prev => prev ? {
+          ...prev,
+          current_video_id: null,
+          current_title: null,
+          current_channel: null,
+          current_thumbnail: null,
+          is_playing: false,
+          position_seconds: 0
+        } : prev);
+      }
+    } catch (error) {
+      console.error("PLAYMUSIC: เล่นเพลงถัดไปไม่สำเร็จ", error);
+      advanceLockRef.current = false;
     }
   }, [roomId, room?.current_video_id]);
 
@@ -146,6 +200,10 @@ export default function PlayerApp() {
     }
   };
   const onEnd: YouTubeProps["onEnd"] = () => { void advance(); };
+  const onStateChange: YouTubeProps["onStateChange"] = event => {
+    // YouTube state 0 = ENDED. This is an additional fallback for onEnd.
+    if (event.data === 0) void advance();
+  };
 
   const goBack = () => {
     // The player is normally opened as a popup from the control window.
@@ -195,7 +253,7 @@ export default function PlayerApp() {
     </header>
     <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
-        {room.current_video_id ? <YouTube videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
+        {room.current_video_id ? <YouTube videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div></div>
